@@ -9,7 +9,14 @@ import type { ContentIdea, ContentItem } from '@/lib/types';
 // 'cms' shares the whole Content Management System (every content_items row
 // across lf/lts/sf/ad/vsl), not one row in one table -- see toSharedCms and
 // migration 0037. Every other kind is unchanged from before.
-export type ShareResource = 'sop' | 'board' | 'skill' | 'cms';
+export type ShareResource = 'sop' | 'board' | 'skill' | 'cms' | 'skill_bundle';
+
+// A share of a whole set rather than one row: 'cms' (every content item) and
+// 'skill_bundle' (every skill ticked "Give to clients", migration 0043). Both
+// have resource_id null.
+export function isWholeShare(t: ShareResource): t is 'cms' | 'skill_bundle' {
+  return t === 'cms' || t === 'skill_bundle';
+}
 
 export const SHARES_MISSING_MESSAGE = 'Sharing needs one database step, ask Jarvis';
 // Migration 0029 not applied yet: the resource_type check rejects 'skill'.
@@ -26,7 +33,7 @@ export type ShareStatus = 'active' | 'expired' | 'off';
 export interface ShareRow {
   id: string;
   resource_type: ShareResource;
-  resource_id: string | null; // null only for resource_type 'cms'
+  resource_id: string | null; // null only for 'cms' and 'skill_bundle'
   token: string;
   expires_at: string | null;
   revoked_at: string | null;
@@ -60,7 +67,7 @@ export function isUuid(v: unknown): v is string {
 }
 
 export function isShareResource(v: unknown): v is ShareResource {
-  return v === 'sop' || v === 'board' || v === 'skill' || v === 'cms';
+  return v === 'sop' || v === 'board' || v === 'skill' || v === 'cms' || v === 'skill_bundle';
 }
 
 export function isShareActive(share: { expires_at: string | null; revoked_at: string | null }, now: Date): boolean {
@@ -208,4 +215,30 @@ export function toSharedCms(items: ContentItem[], ideas: ContentIdea[] = []) {
     })),
     ideas: ideas.map((i): SharedIdea => ({ id: i.id, idea: i.idea, notes: i.notes, used: i.used })),
   };
+}
+
+// What a link holder gets for a 'skill_bundle' share: the list of skills in
+// the bundle (no content -- that comes in the zip download), so the page can
+// show what's inside before downloading. `updated` is the latest
+// version_date, not updated_at, so ticking a skill doesn't move it.
+export interface SharedBundleSkill { slug: string; version: string; version_date: string; description: string }
+
+export function toSharedSkillBundle(skills: { slug: string; version: string; version_date: string; content: string }[]) {
+  const list: SharedBundleSkill[] = skills
+    .map((s) => ({ slug: s.slug, version: s.version, version_date: s.version_date, description: firstSentence(readDescription(s.content ?? '')) }))
+    .sort((a, b) => a.slug.localeCompare(b.slug));
+  const updated = list.reduce((max, s) => (s.version_date > max ? s.version_date : max), '');
+  return { type: 'skill_bundle' as const, title: 'Acquire Clients Skills', updated, skills: list };
+}
+
+function readDescription(content: string): string {
+  const m = content.match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return '';
+  const line = m[1].split('\n').find((l) => l.startsWith('description:'));
+  return line ? line.slice('description:'.length).trim().replace(/^["']|["']$/g, '') : '';
+}
+
+function firstSentence(s: string): string {
+  const i = s.search(/\.(\s|$)/);
+  return (i === -1 ? s : s.slice(0, i + 1)).slice(0, 220);
 }

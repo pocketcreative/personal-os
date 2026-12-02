@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { serviceClient, USER_ID } from '@/lib/supabase';
 import { createSignedToken, requireEnv, verifySignedToken } from '@/lib/auth';
 import {
-  PUBLIC_HEADERS, shareCookieName, shareTokenName, toSharedBoard, toSharedCms, toSharedSkill, toSharedSop, verifyPassword,
+  PUBLIC_HEADERS, shareCookieName, shareTokenName, toSharedBoard, toSharedCms, toSharedSkill, toSharedSkillBundle, toSharedSop, verifyPassword,
 } from '@/lib/shares';
 import { findActiveShare } from '@/lib/shareLookup';
 import { checkShareRate, recordShareFailure, tooManyRequests } from '@/lib/shareRateLimit';
@@ -45,6 +45,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
     const { data } = await db.from('skills').select('slug,version,version_date,content').eq('id', share.resource_id).maybeSingle();
     if (!data) return notFound();
     return NextResponse.json(toSharedSkill(data), { headers: PUBLIC_HEADERS });
+  }
+  if (share.resource_type === 'skill_bundle') {
+    const { data, error } = await db.from('skills').select('slug,version,version_date,content')
+      .eq('user_id', USER_ID).eq('status', 'active').eq('in_client_bundle', true);
+    if (error) return notFound();
+    return NextResponse.json(toSharedSkillBundle(data ?? []), { headers: PUBLIC_HEADERS });
   }
   if (share.resource_type === 'cms') {
     const [{ data, error }, { data: ideas, error: ideasError }] = await Promise.all([

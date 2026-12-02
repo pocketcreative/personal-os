@@ -99,7 +99,9 @@ export default function ShareControl({ type, id, align = 'left' }: { type: Share
           <div style={{ font: "700 13px 'Inter Tight', sans-serif", color: '#111', marginBottom: 4 }}>View-only links</div>
           <div style={{ ...muted, marginBottom: 12 }}>
             Anyone with the link can view this. Don&apos;t share anything private.
-            {type !== 'board' && ' Shows the last saved client version.'}
+            {type === 'skill_bundle'
+              ? ' Gives every skill ticked "Give to clients", as one download. No password: an agent downloads it directly.'
+              : type !== 'board' && ' Shows the last saved client version.'}
           </div>
 
           {error && (
@@ -122,7 +124,7 @@ export default function ShareControl({ type, id, align = 'left' }: { type: Share
                 style={{ font: "500 13px 'Inter Tight', sans-serif", padding: '7px 8px', border: '1px solid rgba(17,17,17,.14)', borderRadius: 8 }}
               />
             </label>
-            <label style={{ ...muted, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {type !== 'skill_bundle' && <label style={{ ...muted, display: 'flex', flexDirection: 'column', gap: 4 }}>
               Password (optional)
               <input
                 type="text"
@@ -132,7 +134,7 @@ export default function ShareControl({ type, id, align = 'left' }: { type: Share
                 className="tap-44"
                 style={{ font: "500 13px 'Inter Tight', sans-serif", padding: '7px 8px', border: '1px solid rgba(17,17,17,.14)', borderRadius: 8, width: 140 }}
               />
-            </label>
+            </label>}
             <button
               onClick={create}
               disabled={busy}

@@ -296,6 +296,9 @@ export interface Skill {
   // Migration 0033. Who the skill is FOR: Brendan's own tools ('internal')
   // or built for a client/agent to run ('client'). Different axis from source.
   audience: SkillAudience;
+  // Migration 0043. Ticked "Give to clients": goes into the client skills
+  // bundle download (share type 'skill_bundle').
+  in_client_bundle: boolean;
   created_at: string;
   updated_at: string;
 }

@@ -9,7 +9,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
   const { data, error } = await db.from('skills').select('*')
     .eq('user_id', USER_ID).eq('slug', slug).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 404 });
-  return NextResponse.json({ ...data, systems: data.systems ?? [], renamed_from: data.renamed_from ?? null });
+  return NextResponse.json({ ...data, systems: data.systems ?? [], renamed_from: data.renamed_from ?? null, in_client_bundle: data.in_client_bundle === true });
 }
 
 // Patchable: content (triggers version bump + audit_log write), status
@@ -46,6 +46,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sl
   if (Array.isArray(body.systems)) patch.systems = body.systems;
   if (typeof body.status === 'string') patch.status = body.status;
   if (typeof body.sync_to_local === 'boolean') patch.sync_to_local = body.sync_to_local;
+  if (typeof body.in_client_bundle === 'boolean') patch.in_client_bundle = body.in_client_bundle;
   // A pending rename needs this skill active and synced, or the sync never
   // moves its folder and the old name stays live on the Mac.
   if (current.renamed_from && (patch.status === 'archived' || patch.sync_to_local === false)) {
@@ -79,11 +80,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sl
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: 'nothing to update' }, { status: 400 });
   }
-  patch.updated_at = new Date().toISOString();
+  // Ticking "Give to clients" alone is not an edit of the skill: leave
+  // updated_at alone so the sync badge doesn't show "Edited since last sync".
+  if (Object.keys(patch).some((k) => k !== 'in_client_bundle')) patch.updated_at = new Date().toISOString();
 
   const { data, error } = await db.from('skills').update(patch).eq('id', current.id).select('*').single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ...data, systems: data.systems ?? [], renamed_from: data.renamed_from ?? null, warning });
+  return NextResponse.json({ ...data, systems: data.systems ?? [], renamed_from: data.renamed_from ?? null, in_client_bundle: data.in_client_bundle === true, warning });
 }
 
 // Soft delete, same convention as the row's own `status` field (skills are

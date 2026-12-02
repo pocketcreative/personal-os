@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { serviceClient, USER_ID } from '@/lib/supabase';
 import { isMissingTableError } from '@/lib/boardScene';
 import {
-  SHARES_MISSING_MESSAGE, SHARES_SKILL_MISSING_MESSAGE, SHARE_COLUMNS, generateToken, hashPassword, isShareResource, isUuid, parseExpiry, withStatus,
+  SHARES_MISSING_MESSAGE, SHARES_SKILL_MISSING_MESSAGE, SHARE_COLUMNS, generateToken, hashPassword, isShareResource, isUuid, isWholeShare, parseExpiry, withStatus,
   type ShareRow,
 } from '@/lib/shares';
 
@@ -15,18 +15,18 @@ function fail(error: { code?: string; message: string }, status = 500) {
 
 const TABLE = { sop: 'sops', board: 'boards', skill: 'skills' } as const;
 
-// One item's links, newest first. 'cms' has no resource_id (it shares the
-// whole Content Management System, not one row), so resource_id is required
-// for every other kind but ignored/omitted for 'cms'.
+// One item's links, newest first. 'cms' and 'skill_bundle' have no
+// resource_id (each shares a whole set, not one row), so resource_id is
+// required for every other kind but ignored/omitted for those two.
 export async function GET(req: NextRequest) {
   const type = req.nextUrl.searchParams.get('resource_type');
   const id = req.nextUrl.searchParams.get('resource_id');
-  if (!isShareResource(type) || (type !== 'cms' && !isUuid(id))) {
+  if (!isShareResource(type) || (!isWholeShare(type) && !isUuid(id))) {
     return NextResponse.json({ error: 'resource_type and resource_id are required' }, { status: 400 });
   }
   let query = serviceClient().from('shares').select(SHARE_COLUMNS)
     .eq('user_id', USER_ID).eq('resource_type', type);
-  query = type === 'cms' ? query.is('resource_id', null) : query.eq('resource_id', id);
+  query = isWholeShare(type) ? query.is('resource_id', null) : query.eq('resource_id', id);
   const { data, error } = await query.order('created_at', { ascending: false });
   if (error) return fail(error);
   return NextResponse.json((data as ShareRow[]).map((s) => withStatus(s)), { headers: { 'cache-control': 'no-store' } });
@@ -38,17 +38,21 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({} as Record<string, unknown>));
   const { resource_type: type, resource_id: id, password } = body as Record<string, unknown>;
-  if (!isShareResource(type) || (type !== 'cms' && !isUuid(id))) {
+  if (!isShareResource(type) || (!isWholeShare(type) && !isUuid(id))) {
     return NextResponse.json({ error: 'resource_type and resource_id are required' }, { status: 400 });
   }
   if (password !== undefined && (typeof password !== 'string' || password.length < 4)) {
     return NextResponse.json({ error: 'password must be at least 4 characters' }, { status: 400 });
   }
+  // An agent's Claude downloads the bundle with no way to type a password.
+  if (type === 'skill_bundle' && password !== undefined && password !== '') {
+    return NextResponse.json({ error: 'A skills bundle link cannot have a password (an agent downloads it without one).' }, { status: 400 });
+  }
   const expiry = parseExpiry((body as Record<string, unknown>).expires_at, new Date());
   if (!expiry.ok) return NextResponse.json({ error: 'expiry must be a future date' }, { status: 400 });
 
   const db = serviceClient();
-  if (type !== 'cms') {
+  if (!isWholeShare(type)) {
     const { data: item, error: itemErr } = await db.from(TABLE[type]).select('id')
       .eq('user_id', USER_ID).eq('id', id).maybeSingle();
     if (itemErr) return fail(itemErr);
@@ -59,7 +63,7 @@ export async function POST(req: NextRequest) {
     .insert({
       user_id: USER_ID,
       resource_type: type,
-      resource_id: type === 'cms' ? null : id,
+      resource_id: isWholeShare(type) ? null : id,
       token: generateToken(),
       expires_at: expiry.value,
       password_hash: typeof password === 'string' ? hashPassword(password) : null,

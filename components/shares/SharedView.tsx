@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { loadStoredImages } from '@/lib/boardImagesClient';
 import { downloadTextFile } from '@/lib/downloadText';
 import MarkdownContent from '@/components/skills/MarkdownContent';
-import type { SharedCmsItem } from '@/lib/shares';
+import type { SharedBundleSkill, SharedCmsItem } from '@/lib/shares';
 
 const ExcalidrawViewer = dynamic(() => import('@/components/boards/ExcalidrawViewer'), {
   ssr: false,
@@ -15,7 +15,8 @@ type Shared =
   | { type: 'sop'; title: string; version: string; version_date: string; content: string }
   | { type: 'skill'; title: string; version: string; version_date: string; content: string }
   | { type: 'board'; title: string; scene: { files: Record<string, unknown> } }
-  | { type: 'cms'; title: string; items: SharedCmsItem[] };
+  | { type: 'cms'; title: string; items: SharedCmsItem[] }
+  | { type: 'skill_bundle'; title: string; updated: string; skills: SharedBundleSkill[] };
 
 // Shared with SkillDetail's downloadSkill via lib/downloadText, so
 // downloaded filenames and mobile-download behaviour stay consistent
@@ -140,6 +141,8 @@ export default function SharedView({ token }: { token: string }) {
     );
   }
 
+  if (item.type === 'skill_bundle') return <SkillBundleView token={token} item={item} />;
+
   if (item.type === 'cms') {
     // The real entry point for a 'cms' share is /share/[token]/lf (the
     // server-side redirect in app/share/[token]/page.tsx) -- this only
@@ -163,6 +166,58 @@ export default function SharedView({ token }: { token: string }) {
       </div>
       <div style={{ flex: 1, minHeight: 0 }}>
         <ExcalidrawViewer scene={item.scene} />
+      </div>
+    </div>
+  );
+}
+
+// The client skills bundle: what's inside, one download, and the two prompts
+// an agent pastes into Claude Code to install or update from this same link.
+function SkillBundleView({ token, item }: { token: string; item: { title: string; updated: string; skills: SharedBundleSkill[] } }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const zipPath = `/api/share/${encodeURIComponent(token)}/bundle.zip`;
+  const zipUrl = typeof window !== 'undefined' ? `${window.location.origin}${zipPath}` : zipPath;
+  const prompts = [
+    { key: 'install', label: 'Install (first time)', text: `Install our skills. Download ${zipUrl} and unzip it. Copy every folder and .md file inside its skills folder into .claude/skills in this folder (make .claude/skills if it is not there). Tell me which skills are installed.` },
+    { key: 'update', label: 'Update', text: `Update my skills. Download ${zipUrl} again and unzip it. Replace everything in .claude/skills in this folder with the contents of its skills folder. Then read skills/VERSION.md and tell me what changed.` },
+  ];
+  const copy = async (key: string, text: string) => {
+    try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500); } catch { /* clipboard blocked */ }
+  };
+  return (
+    <div style={{ width: '96%', maxWidth: 1000, margin: '0 auto', padding: 'clamp(24px, 6vw, 56px) 0' }}>
+      <div style={{
+        background: '#fbfaf7', border: '1px solid rgba(0,0,0,.08)', borderRadius: 10,
+        boxShadow: '0 2px 18px rgba(0,0,0,.05)', padding: 'clamp(20px, 5vw, 40px) clamp(18px, 3vw, 44px) 32px',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <h1 style={{ font: "800 22px 'Archivo', sans-serif", color: '#111', letterSpacing: '-0.02em', margin: 0 }}>{item.title}</h1>
+          <a href={zipPath} style={{ ...btnSecondary, background: '#024ADD', color: '#fff', border: '1px solid transparent', textDecoration: 'none' }}>Download all skills</a>
+        </div>
+        <div style={{ font: "600 12.5px 'Inter Tight', sans-serif", color: 'var(--ink-3)', margin: '4px 0 20px' }}>
+          {item.skills.length} skills &middot; updated {item.updated || '-'}
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 28 }}>
+          {item.skills.map((s) => (
+            <div key={s.slug} style={{ background: '#fff', border: '1px solid rgba(17,17,17,.08)', borderRadius: 10, padding: '12px 16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ font: "700 14.5px 'Inter Tight', sans-serif", color: '#111' }}>{s.slug}</span>
+                <span style={{ font: "600 11.5px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.45)' }}>v{s.version} &middot; {s.version_date}</span>
+              </div>
+              {s.description && <div style={{ font: "500 12.5px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.6)', lineHeight: 1.45, marginTop: 4 }}>{s.description}</div>}
+            </div>
+          ))}
+        </div>
+        <div style={{ font: "700 13px 'Inter Tight', sans-serif", color: '#111', marginBottom: 8 }}>Paste into Claude Code, in your project folder</div>
+        {prompts.map((p) => (
+          <div key={p.key} style={{ marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <span style={{ font: "600 12.5px 'Inter Tight', sans-serif", color: 'var(--ink-3)' }}>{p.label}</span>
+              <button onClick={() => copy(p.key, p.text)} className="tap-44" style={{ ...btnSecondary, padding: '6px 12px' }}>{copied === p.key ? 'Copied' : 'Copy'}</button>
+            </div>
+            <div style={{ font: "500 12.5px 'Inter Tight', sans-serif", color: '#111', background: '#fff', border: '1px solid rgba(17,17,17,.1)', borderRadius: 8, padding: '10px 12px', lineHeight: 1.5, wordBreak: 'break-word' }}>{p.text}</div>
+          </div>
+        ))}
       </div>
     </div>
   );

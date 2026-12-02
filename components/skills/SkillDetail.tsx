@@ -118,6 +118,23 @@ export default function SkillDetail({ slug }: { slug: string }) {
   };
   const trigger = readTrigger(skill.content);
 
+  // "Give to clients": puts this skill in the client skills bundle download.
+  // Saved straight away, separate from the content autosave.
+  const toggleClientBundle = async () => {
+    const next = !skill.in_client_bundle;
+    setSaveMsg(null);
+    try {
+      const res = await fetch(`/api/skills/${encodeURIComponent(skill.slug)}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ in_client_bundle: next }),
+      });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error || 'Could not save');
+      setSkill({ ...skill, in_client_bundle: next });
+      window.dispatchEvent(new Event('skills:refresh'));
+    } catch (e) {
+      setSaveMsg((e as Error).message);
+    }
+  };
+
   const handleDelete = async () => {
     if (!confirm(`Delete "${skill.slug}"? This archives it and can be restored later, but it leaves the list right away.`)) return;
     setDeleting(true);
@@ -202,6 +219,15 @@ export default function SkillDetail({ slug }: { slug: string }) {
       <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
         <button onClick={() => downloadSkill(skill)} style={btnSecondary}>Download as MD</button>
         <ShareControl type="skill" id={skill.id} />
+        <button
+          onClick={toggleClientBundle}
+          aria-pressed={skill.in_client_bundle}
+          style={skill.in_client_bundle
+            ? { ...btnSecondary, background: 'rgba(2,74,221,.08)', color: '#024ADD', border: '1px solid #024ADD' }
+            : btnSecondary}
+        >
+          {skill.in_client_bundle ? '✓ Given to clients' : 'Give to clients'}
+        </button>
         {editable && skill.sync_to_local && !renaming && (
           <button
             onClick={() => { setNewName(skill.slug); setSaveMsg(null); setRenaming(true); }}
