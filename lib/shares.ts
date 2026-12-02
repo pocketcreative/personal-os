@@ -240,5 +240,8 @@ function readDescription(content: string): string {
 
 function firstSentence(s: string): string {
   const i = s.search(/\.(\s|$)/);
-  return (i === -1 ? s : s.slice(0, i + 1)).slice(0, 220);
+  const out = i === -1 ? s : s.slice(0, i + 1);
+  if (out.length <= 220) return out;
+  const cut = out.slice(0, 220);
+  return `${cut.slice(0, cut.lastIndexOf(' '))}...`;
 }
