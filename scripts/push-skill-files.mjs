@@ -36,7 +36,7 @@ const PREV_PATH = '_bundle/previous.zip';
 const SHARED_FILES = ['first-30-seconds-checklist.md', 'hook-checklist.md'];
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_ZIP = 25 * 1024 * 1024;
-const SKIP = (rel) => /(^|\/)(\.DS_Store|__pycache__|examples)(\/|$)/.test(rel) || /\.bak/.test(rel);
+const SKIP = (rel) => /(^|\/)(\.DS_Store|__pycache__|examples)(\/|$)/.test(rel) || /\.bak/.test(rel) || /(^|\/)example-dan\.md$/.test(rel);
 // Text that must not reach a client. Checked in every shipped text file.
 const PERSONAL = /\bBrendan\b|Pocket Creative|pocketcreative|Dan Tay|\bDan\b|02\. Projects|03\. Areas|~\/Projects|\/Users\/|telegram-logs|haynes-documents/i;
 const TEXT = /\.(md|txt|json|py|mjs|js|ts|html|css|swift|sh|ya?ml)$/i;
