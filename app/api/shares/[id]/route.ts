@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { serviceClient, USER_ID } from '@/lib/supabase';
 import { isMissingTableError } from '@/lib/boardScene';
-import { SHARES_MISSING_MESSAGE, SHARE_COLUMNS, isUuid, withStatus, type ShareRow } from '@/lib/shares';
+import { SHARES_MISSING_MESSAGE, SHARE_COLUMNS, isUuid, ownerShareView, type ShareRow } from '@/lib/shares';
 
 // Turn a link off ({ revoked: true }) or back on ({ revoked: false }).
 // No hard delete: the row stays so an off link keeps returning "not found".
@@ -22,5 +22,5 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
   if (!data) return NextResponse.json({ error: 'not found' }, { status: 404 });
-  return NextResponse.json(withStatus(data as ShareRow));
+  return NextResponse.json(ownerShareView(data as ShareRow));
 }

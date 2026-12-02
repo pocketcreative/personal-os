@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { serviceClient, USER_ID } from '@/lib/supabase';
 import { createSignedToken, requireEnv, verifySignedToken } from '@/lib/auth';
 import {
-  PUBLIC_HEADERS, shareCookieName, shareTokenName, toSharedBoard, toSharedCms, toSharedSkill, toSharedSkillBundle, toSharedSop, verifyPassword,
+  PUBLIC_HEADERS, checkBundlePassword, needsPassword, shareCookieName, shareGateName, toSharedBoard, toSharedCms, toSharedSkill, toSharedSkillBundle, toSharedSop, verifyPassword, type ShareRow,
 } from '@/lib/shares';
 import { findActiveShare } from '@/lib/shareLookup';
 import { checkShareRate, recordShareFailure, tooManyRequests } from '@/lib/shareRateLimit';
@@ -17,8 +17,8 @@ function notFound() {
 
 // True once the caller has proved they know this share's password (via the
 // POST below), read from a cookie signed and scoped to this exact token.
-async function isPasswordVerified(req: NextRequest, token: string): Promise<boolean> {
-  return verifySignedToken(shareTokenName(token), req.cookies.get(shareCookieName(token))?.value, requireEnv('AUTH_SECRET'));
+async function isPasswordVerified(req: NextRequest, share: ShareRow): Promise<boolean> {
+  return verifySignedToken(shareGateName(share, new Date()), req.cookies.get(shareCookieName(share.token))?.value, requireEnv('AUTH_SECRET'));
 }
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
     return notFound();
   }
 
-  if (share.password_hash && !(await isPasswordVerified(req, token))) {
+  if (needsPassword(share) && !(await isPasswordVerified(req, share))) {
     return NextResponse.json({ error: 'password required', password_required: true }, { status: 401, headers: PUBLIC_HEADERS });
   }
 
@@ -80,17 +80,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     await recordShareFailure(gate.ctx);
     return notFound();
   }
-  if (!share.password_hash) return notFound();
+  if (!needsPassword(share)) return notFound();
 
   const body = await req.json().catch(() => ({} as Record<string, unknown>));
   const password = typeof body.password === 'string' ? body.password : '';
-  if (!password || !verifyPassword(password, share.password_hash)) {
+  const ok = share.resource_type === 'skill_bundle'
+    ? checkBundlePassword(password, token, requireEnv('AUTH_SECRET'), new Date())
+    : !!password && !!share.password_hash && verifyPassword(password, share.password_hash);
+  if (!ok) {
     await recordShareFailure(gate.ctx);
     return NextResponse.json({ error: 'incorrect password' }, { status: 401, headers: PUBLIC_HEADERS });
   }
 
   const res = NextResponse.json({ ok: true }, { headers: PUBLIC_HEADERS });
-  res.cookies.set(shareCookieName(token), await createSignedToken(shareTokenName(token), requireEnv('AUTH_SECRET')), {
+  res.cookies.set(shareCookieName(token), await createSignedToken(shareGateName(share, new Date()), requireEnv('AUTH_SECRET')), {
     httpOnly: true, secure: true, sameSite: 'lax', maxAge: 12 * 60 * 60, path: '/',
   });
   return res;

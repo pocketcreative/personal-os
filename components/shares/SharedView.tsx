@@ -141,7 +141,7 @@ export default function SharedView({ token }: { token: string }) {
     );
   }
 
-  if (item.type === 'skill_bundle') return <SkillBundleView token={token} item={item} />;
+  if (item.type === 'skill_bundle') return <SkillBundleView token={token} item={item} password={password} />;
 
   if (item.type === 'cms') {
     // The real entry point for a 'cms' share is /share/[token]/lf (the
@@ -173,10 +173,11 @@ export default function SharedView({ token }: { token: string }) {
 
 // The client skills bundle: what's inside, one download, and the two prompts
 // an agent pastes into Claude Code to install or update from this same link.
-function SkillBundleView({ token, item }: { token: string; item: { title: string; updated: string; skills: SharedBundleSkill[] } }) {
+function SkillBundleView({ token, item, password }: { token: string; item: { title: string; updated: string; skills: SharedBundleSkill[] }; password: string }) {
   const [copied, setCopied] = useState<string | null>(null);
   const zipPath = `/api/share/${encodeURIComponent(token)}/bundle.zip`;
-  const zipUrl = typeof window !== 'undefined' ? `${window.location.origin}${zipPath}` : zipPath;
+  const key = password.trim().toUpperCase() || 'PASSWORD';
+  const zipUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${zipPath}?key=${encodeURIComponent(key)}`;
   const prompts = [
     { key: 'install', label: 'Install (first time)', text: `Install our skills. Download ${zipUrl} and unzip it. Copy every folder and .md file inside its skills folder into .claude/skills in this folder (make .claude/skills if it is not there). Tell me which skills are installed.` },
     { key: 'update', label: 'Update', text: `Update my skills. Download ${zipUrl} again and unzip it. Replace everything in .claude/skills in this folder with the contents of its skills folder. Then read skills/VERSION.md and tell me what changed.` },
@@ -208,7 +209,10 @@ function SkillBundleView({ token, item }: { token: string; item: { title: string
             </div>
           ))}
         </div>
-        <div style={{ font: "700 13px 'Inter Tight', sans-serif", color: '#111', marginBottom: 8 }}>Paste into Claude Code, in your project folder</div>
+        <div style={{ font: "700 13px 'Inter Tight', sans-serif", color: '#111', marginBottom: 4 }}>Paste into Claude Code, in your project folder</div>
+        <div style={{ ...muted, marginBottom: 10 }}>
+          {password ? 'These include this month\u2019s password. It changes on the 1st; you\u2019ll get the new one from us.' : 'Replace PASSWORD with this month\u2019s password before you paste.'}
+        </div>
         {prompts.map((p) => (
           <div key={p.key} style={{ marginBottom: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>

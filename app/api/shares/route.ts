@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { serviceClient, USER_ID } from '@/lib/supabase';
 import { isMissingTableError } from '@/lib/boardScene';
 import {
-  SHARES_MISSING_MESSAGE, SHARES_SKILL_MISSING_MESSAGE, SHARE_COLUMNS, generateToken, hashPassword, isShareResource, isUuid, isWholeShare, parseExpiry, withStatus,
+  SHARES_MISSING_MESSAGE, SHARES_SKILL_MISSING_MESSAGE, SHARE_COLUMNS, generateToken, hashPassword, isShareResource, isUuid, isWholeShare, ownerShareView, parseExpiry,
   type ShareRow,
 } from '@/lib/shares';
 
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   query = isWholeShare(type) ? query.is('resource_id', null) : query.eq('resource_id', id);
   const { data, error } = await query.order('created_at', { ascending: false });
   if (error) return fail(error);
-  return NextResponse.json((data as ShareRow[]).map((s) => withStatus(s)), { headers: { 'cache-control': 'no-store' } });
+  return NextResponse.json((data as ShareRow[]).map((s) => ownerShareView(s)), { headers: { 'cache-control': 'no-store' } });
 }
 
 // Creates a link. The item must exist and belong to the owner (skipped for
@@ -74,5 +74,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: SHARES_SKILL_MISSING_MESSAGE, code: 'shares_skill_unsupported' }, { status: 503 });
   }
   if (error) return fail(error);
-  return NextResponse.json(withStatus(data as ShareRow), { status: 201 });
+  return NextResponse.json(ownerShareView(data as ShareRow), { status: 201 });
 }

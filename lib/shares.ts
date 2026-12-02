@@ -1,6 +1,6 @@
 // Pure helpers for view-only share links. SERVER ONLY (uses node:crypto);
 // client components may `import type` from here, never import values.
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { filterForAudience } from '@/lib/sopMarkdown';
 import { parseScene } from '@/lib/boardScene';
 import { stripFrontmatter } from '@/lib/skillFile';
@@ -41,7 +41,7 @@ export interface ShareRow {
   password_hash: string | null;
 }
 
-export type ShareWithStatus = Omit<ShareRow, 'password_hash'> & { status: ShareStatus; has_password: boolean };
+export type ShareWithStatus = Omit<ShareRow, 'password_hash'> & { status: ShareStatus; has_password: boolean; monthly_password?: string };
 
 // Headers on every public response: never cached, never indexed.
 export const PUBLIC_HEADERS = {
@@ -113,6 +113,59 @@ export function shareCookieName(token: string): string {
 }
 export function shareTokenName(token: string): string {
   return `share:${token}`;
+}
+
+// Monthly password for a 'skill_bundle' share (2 Dec 2026). The link stays the
+// same; the password changes on the 1st of each month (Singapore time), so only
+// clients Brendan sends the new one to keep getting updates. Derived, not
+// stored: HMAC of the share token and the month, keyed by the app secret.
+// People type it on the share page; an agent's Claude passes it as ?key= on
+// the zip download, since it can't fill in a form.
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const KEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+
+export function sgMonth(now: Date): { year: number; month: number } {
+  const sg = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  return { year: sg.getUTCFullYear(), month: sg.getUTCMonth() };
+}
+
+export function monthlyBundlePassword(token: string, secret: string, now: Date): string {
+  const { year, month } = sgMonth(now);
+  const mac = createHmac('sha256', secret).update(`skill_bundle:${token}:${year}-${month + 1}`).digest();
+  let code = '';
+  for (let i = 0; i < 4; i++) code += KEY_ALPHABET[mac[i] % KEY_ALPHABET.length];
+  return `${MONTHS[month]}${String(year).slice(2)}-${code}`;
+}
+
+export function checkBundlePassword(input: unknown, token: string, secret: string, now: Date): boolean {
+  if (typeof input !== 'string') return false;
+  const given = Buffer.from(input.trim().toUpperCase());
+  const expected = Buffer.from(monthlyBundlePassword(token, secret, now));
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+// The signed-cookie name a share's password proof is bound to. For a bundle it
+// also carries the month, so last month's unlock stops working on the 1st.
+export function shareGateName(share: { token: string; resource_type: ShareResource }, now: Date): string {
+  if (share.resource_type !== 'skill_bundle') return shareTokenName(share.token);
+  const { year, month } = sgMonth(now);
+  return `${shareTokenName(share.token)}:${year}-${month + 1}`;
+}
+
+// What the owner's own share API returns: the status view, plus this month's
+// password on a bundle link so Brendan can copy and send it.
+export function ownerShareView(share: ShareRow, now = new Date()): ShareWithStatus {
+  const out = withStatus(share, now);
+  if (share.resource_type === 'skill_bundle') {
+    out.has_password = true;
+    out.monthly_password = monthlyBundlePassword(share.token, process.env.AUTH_SECRET ?? '', now);
+  }
+  return out;
+}
+
+// A share needs a password when it has one set, and a bundle always does.
+export function needsPassword(share: { password_hash: string | null; resource_type: ShareResource }): boolean {
+  return !!share.password_hash || share.resource_type === 'skill_bundle';
 }
 
 // The expiry the owner picks is a date ("Expires on"). It means the end of
