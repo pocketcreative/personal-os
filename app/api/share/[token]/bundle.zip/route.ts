@@ -25,7 +25,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   }
   if (share.resource_type !== 'skill_bundle') return notFound();
   // The partner's personal key (?key=, from the share page's prompts and
-  // download button). Every download re-checks the 'skills access' tag in GHL,
+  // download button). Every download re-checks the 'client' tag in GHL,
   // so a partner whose tag was removed gets no more updates.
   const email = readBundleKey(req.nextUrl.searchParams.get('key'), token, requireEnv('AUTH_SECRET'));
   let allowed = false;
