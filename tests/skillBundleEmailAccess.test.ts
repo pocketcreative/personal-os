@@ -38,7 +38,7 @@ describe('bundle email key', () => {
 
 describe('GHL skills access check', () => {
   it('matches the tag in any case', () => {
-    expect(hasTag(['Client'])).toBe(true);
+    expect(hasTag(['Skills Access'])).toBe(true);
     expect(hasTag(['pc leads: new lead'])).toBe(false);
     expect(hasTag(undefined)).toBe(false);
   });
@@ -48,7 +48,7 @@ describe('GHL skills access check', () => {
 
   it('allows a tagged contact and refuses an untagged or unknown one', async () => {
     process.env.GHL_API_KEY = 'k';
-    expect(await hasSkillsAccess('a@b.co', reply(200, { contact: { tags: ['client'] } }))).toBe(true);
+    expect(await hasSkillsAccess('a@b.co', reply(200, { contact: { tags: ['skills access'] } }))).toBe(true);
     expect(await hasSkillsAccess('a@b.co', reply(200, { contact: { tags: [] } }))).toBe(false);
     expect(await hasSkillsAccess('a@b.co', reply(200, { contact: null }))).toBe(false);
     expect(await hasSkillsAccess('a@b.co', reply(404, {}))).toBe(false);

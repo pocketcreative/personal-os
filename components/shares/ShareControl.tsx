@@ -100,7 +100,7 @@ export default function ShareControl({ type, id, align = 'left' }: { type: Share
           <div style={{ ...muted, marginBottom: 12 }}>
             Anyone with the link can view this. Don&apos;t share anything private.
             {type === 'skill_bundle'
-              ? ' Gives every skill ticked "Give to clients", as one download. Partners open it with the email they signed up with; it works while their GHL contact has the tag \"client\".'
+              ? ' Gives every skill ticked "Give to clients", as one download. Partners open it with the email they signed up with; it works while their GHL contact has the tag \"skills access\".'
               : type !== 'board' && ' Shows the last saved client version.'}
           </div>
 

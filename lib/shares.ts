@@ -117,7 +117,7 @@ export function shareTokenName(token: string): string {
 
 // Email access for a 'skill_bundle' share (6 Dec 2026, replaces the monthly
 // password). A partner types the email they signed up with; the server checks
-// GHL for the 'client' tag (lib/ghlAccess.ts). On success they get a
+// GHL for the 'skills access' tag (lib/ghlAccess.ts). On success they get a
 // personal key (their email plus an HMAC keyed by the app secret) that the
 // Install/Update prompts carry as ?key=, because an agent's Claude can't fill
 // in a form. Every zip download re-checks the tag, so removing it in GHL

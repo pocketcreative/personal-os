@@ -90,7 +90,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const body = await req.json().catch(() => ({} as Record<string, unknown>));
   let key: string | undefined;
   if (share.resource_type === 'skill_bundle') {
-    // Email unlock: the email must belong to a GHL contact tagged 'client'.
+    // Email unlock: the email must belong to a GHL contact tagged 'skills access'.
     const email = normaliseEmail(body.email);
     let allowed = false;
     if (email) {

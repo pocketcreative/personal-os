@@ -1,10 +1,10 @@
 // SERVER ONLY. Asks GHL whether an email belongs to a contact with the
-// 'client' tag (6 Dec 2026). Used by the client skills bundle share
+// 'skills access' tag (6 Dec 2026). Used by the client skills bundle share
 // instead of a monthly password: the onboarding workflow adds the tag, and
 // removing it in GHL cuts off the page and every future download.
 import { requireEnv } from '@/lib/auth';
 
-export const SKILLS_ACCESS_TAG = 'client';
+export const SKILLS_ACCESS_TAG = 'skills access';
 const GHL_BASE = 'https://services.leadconnectorhq.com';
 const DEFAULT_LOCATION_ID = '3WWzf2uzvjP26GpU2roX'; // Pocket Creative sub-account
 
