@@ -77,16 +77,6 @@ export default function ShareControl({ type, id, align = 'left' }: { type: Share
     } catch (e) { fail(e); }
   };
 
-  const copyText = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(key);
-      setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
-    } catch {
-      setError('Could not copy, your browser blocked it.');
-    }
-  };
-
   const copy = async (s: ShareWithStatus) => {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/share/${s.token}`);
@@ -110,7 +100,7 @@ export default function ShareControl({ type, id, align = 'left' }: { type: Share
           <div style={{ ...muted, marginBottom: 12 }}>
             Anyone with the link can view this. Don&apos;t share anything private.
             {type === 'skill_bundle'
-              ? ' Gives every skill ticked "Give to clients", as one download. It has a password that changes on the 1st of each month: send the new one to your current clients.'
+              ? ' Gives every skill ticked "Give to clients", as one download. Partners open it with the email they signed up with; it works while their GHL contact has the tag \"skills access\".'
               : type !== 'board' && ' Shows the last saved client version.'}
           </div>
 
@@ -163,17 +153,10 @@ export default function ShareControl({ type, id, align = 'left' }: { type: Share
               </div>
               <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginTop: 2, flexWrap: 'wrap' }}>
                 <span style={{ marginRight: 8, font: "700 12.5px 'Inter Tight', sans-serif", color: STATUS_COLOR[s.status] }}>{STATUS_LABEL[s.status]}</span>
-                {s.has_password && !s.monthly_password && <span style={{ marginRight: 8, ...muted }}>Password protected</span>}
+                {s.has_password && <span style={{ marginRight: 8, ...muted }}>Password protected</span>}
                 <button onClick={() => copy(s)} className="tap-44" style={small}>{copied === s.id ? 'Copied' : 'Copy link'}</button>
                 <button onClick={() => flip(s)} className="tap-44" style={small}>{s.status === 'off' ? 'Turn on' : 'Turn off'}</button>
               </div>
-              {s.monthly_password && s.status === 'active' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
-                  <span style={muted}>This month&apos;s password:</span>
-                  <span style={{ font: "700 13px 'Inter Tight', sans-serif", color: '#111', letterSpacing: '0.04em' }}>{s.monthly_password}</span>
-                  <button onClick={() => copyText(`pw-${s.id}`, s.monthly_password!)} className="tap-44" style={small}>{copied === `pw-${s.id}` ? 'Copied' : 'Copy'}</button>
-                </div>
-              )}
             </div>
           ))}
         </div>

@@ -41,7 +41,7 @@ export interface ShareRow {
   password_hash: string | null;
 }
 
-export type ShareWithStatus = Omit<ShareRow, 'password_hash'> & { status: ShareStatus; has_password: boolean; monthly_password?: string };
+export type ShareWithStatus = Omit<ShareRow, 'password_hash'> & { status: ShareStatus; has_password: boolean };
 
 // Headers on every public response: never cached, never indexed.
 export const PUBLIC_HEADERS = {
@@ -115,55 +115,54 @@ export function shareTokenName(token: string): string {
   return `share:${token}`;
 }
 
-// Monthly password for a 'skill_bundle' share (2 Dec 2026). The link stays the
-// same; the password changes on the 1st of each month (Singapore time), so only
-// clients Brendan sends the new one to keep getting updates. Derived, not
-// stored: HMAC of the share token and the month, keyed by the app secret.
-// People type it on the share page; an agent's Claude passes it as ?key= on
-// the zip download, since it can't fill in a form.
-const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-const KEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
-
-export function sgMonth(now: Date): { year: number; month: number } {
-  const sg = new Date(now.getTime() + 8 * 60 * 60 * 1000);
-  return { year: sg.getUTCFullYear(), month: sg.getUTCMonth() };
+// Email access for a 'skill_bundle' share (6 Dec 2026, replaces the monthly
+// password). A partner types the email they signed up with; the server checks
+// GHL for the 'skills access' tag (lib/ghlAccess.ts). On success they get a
+// personal key (their email plus an HMAC keyed by the app secret) that the
+// Install/Update prompts carry as ?key=, because an agent's Claude can't fill
+// in a form. Every zip download re-checks the tag, so removing it in GHL
+// stops their updates.
+export function normaliseEmail(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const email = input.trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? email : null;
 }
 
-export function monthlyBundlePassword(token: string, secret: string, now: Date): string {
-  const { year, month } = sgMonth(now);
-  const mac = createHmac('sha256', secret).update(`skill_bundle:${token}:${year}-${month + 1}`).digest();
-  let code = '';
-  for (let i = 0; i < 4; i++) code += KEY_ALPHABET[mac[i] % KEY_ALPHABET.length];
-  return `${MONTHS[month]}${String(year).slice(2)}-${code}`;
+function bundleKeyMac(email: string, token: string, secret: string): string {
+  return createHmac('sha256', secret).update(`skill_bundle_email:${token}:${email}`).digest('base64url').slice(0, 22);
 }
 
-export function checkBundlePassword(input: unknown, token: string, secret: string, now: Date): boolean {
-  if (typeof input !== 'string') return false;
-  const given = Buffer.from(input.trim().toUpperCase());
-  const expected = Buffer.from(monthlyBundlePassword(token, secret, now));
-  return given.length === expected.length && timingSafeEqual(given, expected);
+export function bundleKey(email: string, token: string, secret: string): string {
+  return `${Buffer.from(email).toString('base64url')}.${bundleKeyMac(email, token, secret)}`;
 }
 
-// The signed-cookie name a share's password proof is bound to. For a bundle it
-// also carries the month, so last month's unlock stops working on the 1st.
-export function shareGateName(share: { token: string; resource_type: ShareResource }, now: Date): string {
+// The email inside a key this server issued for this link, or null.
+export function readBundleKey(key: unknown, token: string, secret: string): string | null {
+  if (typeof key !== 'string') return null;
+  const [encoded, mac] = key.trim().split('.');
+  if (!encoded || !mac) return null;
+  const email = normaliseEmail(Buffer.from(encoded, 'base64url').toString('utf8'));
+  if (!email) return null;
+  const given = Buffer.from(mac);
+  const expected = Buffer.from(bundleKeyMac(email, token, secret));
+  return given.length === expected.length && timingSafeEqual(given, expected) ? email : null;
+}
+
+// The signed-cookie name a share's password proof is bound to. A bundle's
+// email unlock gets its own name, so an old monthly-password cookie no longer
+// opens the page.
+export function shareGateName(share: { token: string; resource_type: ShareResource }): string {
   if (share.resource_type !== 'skill_bundle') return shareTokenName(share.token);
-  const { year, month } = sgMonth(now);
-  return `${shareTokenName(share.token)}:${year}-${month + 1}`;
+  return `${shareTokenName(share.token)}:email`;
 }
 
-// What the owner's own share API returns: the status view, plus this month's
-// password on a bundle link so Brendan can copy and send it.
+// What the owner's own share API returns: the status view.
 export function ownerShareView(share: ShareRow, now = new Date()): ShareWithStatus {
-  const out = withStatus(share, now);
-  if (share.resource_type === 'skill_bundle') {
-    out.has_password = true;
-    out.monthly_password = monthlyBundlePassword(share.token, process.env.AUTH_SECRET ?? '', now);
-  }
-  return out;
+  return withStatus(share, now);
 }
 
-// A share needs a password when it has one set, and a bundle always does.
+// A share needs a password when it has one set; a bundle always needs the
+// email check instead.
 export function needsPassword(share: { password_hash: string | null; resource_type: ShareResource }): boolean {
   return !!share.password_hash || share.resource_type === 'skill_bundle';
 }

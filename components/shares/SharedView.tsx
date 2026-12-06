@@ -33,13 +33,21 @@ export default function SharedView({ token }: { token: string }) {
   const [password, setPassword] = useState('');
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwBusy, setPwBusy] = useState(false);
+  // Skills bundle: unlocked with the partner's email, not a password.
+  const [emailGate, setEmailGate] = useState(false);
+  // Remembered on this device, so a reload (the unlock cookie lasts 12h) still
+  // shows prompts with the key in them.
+  const keyStore = `bundle_key_${token}`;
+  const [bundleKey, setBundleKey] = useState(() => {
+    try { return typeof window === 'undefined' ? '' : localStorage.getItem(keyStore) ?? ''; } catch { return ''; }
+  });
 
   async function load(live: () => boolean) {
     try {
       const res = await fetch(`/api/share/${encodeURIComponent(token)}`, { cache: 'no-store' });
       if (res.status === 401) {
-        const body = await res.json().catch(() => null) as { password_required?: boolean } | null;
-        if (live() && body?.password_required) { setState('password'); return; }
+        const body = await res.json().catch(() => null) as { password_required?: boolean; email_required?: boolean } | null;
+        if (live() && body?.password_required) { setEmailGate(!!body.email_required); setState('password'); return; }
         throw new Error('unavailable');
       }
       if (!res.ok) throw new Error('unavailable');
@@ -67,12 +75,22 @@ export default function SharedView({ token }: { token: string }) {
     setPwError(null);
     try {
       const res = await fetch(`/api/share/${encodeURIComponent(token)}`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }),
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(emailGate ? { email: password } : { password }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null) as { error?: string } | null;
-        setPwError(body?.error === 'incorrect password' ? 'Wrong password, try again.' : 'Something went wrong.');
+        setPwError(
+          body?.error === 'incorrect password' ? 'Wrong password, try again.'
+            : body?.error === 'no access' ? 'This email doesn\u2019t have access. Use the email you signed up with, or message Brendan.'
+              : 'Something went wrong, try again.',
+        );
         return;
+      }
+      if (emailGate) {
+        const body = await res.json().catch(() => null) as { key?: string } | null;
+        setBundleKey(body?.key ?? '');
+        try { if (body?.key) localStorage.setItem(keyStore, body.key); } catch { /* storage blocked */ }
       }
       setState('loading');
       await load(() => true);
@@ -87,13 +105,15 @@ export default function SharedView({ token }: { token: string }) {
     return (
       <Centered>
         <div style={{ width: 'min(320px, 90vw)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ font: "700 16px 'Inter Tight', sans-serif", color: '#111' }}>This link is password protected</div>
+          <div style={{ font: "700 16px 'Inter Tight', sans-serif", color: '#111' }}>
+            {emailGate ? 'Enter the email you signed up with' : 'This link is password protected'}
+          </div>
           <input
-            type="password"
+            type={emailGate ? 'email' : 'password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') submitPassword(); }}
-            placeholder="Password"
+            placeholder={emailGate ? 'you@example.com' : 'Password'}
             autoFocus
             className="tap-44"
             style={{ font: "500 14px 'Inter Tight', sans-serif", padding: '10px 12px', border: '1px solid rgba(17,17,17,.18)', borderRadius: 8 }}
@@ -141,7 +161,7 @@ export default function SharedView({ token }: { token: string }) {
     );
   }
 
-  if (item.type === 'skill_bundle') return <SkillBundleView token={token} item={item} password={password} />;
+  if (item.type === 'skill_bundle') return <SkillBundleView token={token} item={item} accessKey={bundleKey} />;
 
   if (item.type === 'cms') {
     // The real entry point for a 'cms' share is /share/[token]/lf (the
@@ -173,11 +193,10 @@ export default function SharedView({ token }: { token: string }) {
 
 // The client skills bundle: what's inside, one download, and the two prompts
 // an agent pastes into Claude Code to install or update from this same link.
-function SkillBundleView({ token, item, password }: { token: string; item: { title: string; updated: string; skills: SharedBundleSkill[] }; password: string }) {
+function SkillBundleView({ token, item, accessKey }: { token: string; item: { title: string; updated: string; skills: SharedBundleSkill[] }; accessKey: string }) {
   const [copied, setCopied] = useState<string | null>(null);
   const zipPath = `/api/share/${encodeURIComponent(token)}/bundle.zip`;
-  const key = password.trim().toUpperCase() || 'PASSWORD';
-  const zipUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${zipPath}?key=${encodeURIComponent(key)}`;
+  const zipUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${zipPath}?key=${encodeURIComponent(accessKey)}`;
   const prompts = [
     { key: 'install', label: 'Install (first time)', text: `Install our skills. Download ${zipUrl} and unzip it. Copy every folder and .md file inside its skills folder into .claude/skills in this folder (make .claude/skills if it is not there). Tell me which skills are installed.` },
     { key: 'update', label: 'Update', text: `Update my skills. Download ${zipUrl} again and unzip it. Replace everything in .claude/skills in this folder with the contents of its skills folder. Then read skills/VERSION.md and tell me what changed.` },
@@ -193,7 +212,7 @@ function SkillBundleView({ token, item, password }: { token: string; item: { tit
       }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <h1 style={{ font: "800 22px 'Archivo', sans-serif", color: '#111', letterSpacing: '-0.02em', margin: 0 }}>{item.title}</h1>
-          <a href={zipPath} style={{ ...btnSecondary, background: '#024ADD', color: '#fff', border: '1px solid transparent', textDecoration: 'none' }}>Download all skills</a>
+          <a href={zipUrl} style={{ ...btnSecondary, background: '#024ADD', color: '#fff', border: '1px solid transparent', textDecoration: 'none' }}>Download all skills</a>
         </div>
         <div style={{ font: "600 12.5px 'Inter Tight', sans-serif", color: 'var(--ink-3)', margin: '4px 0 20px' }}>
           {item.skills.length} skills &middot; updated {item.updated || '-'}
@@ -211,7 +230,7 @@ function SkillBundleView({ token, item, password }: { token: string; item: { tit
         </div>
         <div style={{ font: "700 13px 'Inter Tight', sans-serif", color: '#111', marginBottom: 4 }}>Paste into Claude Code, in your project folder</div>
         <div style={{ ...muted, marginBottom: 10 }}>
-          {password ? 'These include this month\u2019s password. It changes on the 1st; you\u2019ll get the new one from us.' : 'Replace PASSWORD with this month\u2019s password before you paste.'}
+          {accessKey ? 'These include your personal access key. They keep working while your access is active.' : 'Open this page again and enter your email to get prompts with your access key.'}
         </div>
         {prompts.map((p) => (
           <div key={p.key} style={{ marginBottom: 12 }}>
