@@ -16,8 +16,19 @@ export async function POST(req: NextRequest) {
   if (!secretOk(req.headers.get('x-webhook-secret'))) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-  const action = body?.action;
+  const raw = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  // GHL's Webhook action puts our fields under customData next to its own
+  // standard contact data (contact_id, full_name, email); accept both layouts.
+  const custom = (raw?.customData && typeof raw.customData === 'object' ? raw.customData : {}) as Record<string, unknown>;
+  const body: Record<string, unknown> = {
+    ...custom,
+    ...Object.fromEntries(Object.entries(raw ?? {}).filter(([, v]) => v !== undefined && v !== '')),
+  };
+  body.contactId ??= raw?.contact_id ?? custom.contactId;
+  body.name ??= raw?.full_name;
+  body.action ??= custom.action;
+  body.boardroomDay ??= custom.boardroomDay;
+  const action = body.action;
   const contactId = typeof body?.contactId === 'string' ? body.contactId.trim() : '';
   if (!contactId) return NextResponse.json({ error: 'contactId required' }, { status: 400 });
 
