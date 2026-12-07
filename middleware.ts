@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySessionToken, requireEnv, SESSION_COOKIE } from '@/lib/auth';
 
+// '/api/ghl/' is called by GHL workflows and checks its own x-webhook-secret header.
 // '/share/' and '/api/share/' are the view-only share links: they take an
 // unguessable token and return only that one item. The owner's own share
 // management API is '/api/shares' (no trailing slash match), which stays gated.
 // '/manifest.webmanifest' and '/scorecard-icon-' are static PWA assets; iOS fetches
 // the home-screen icon without the session cookie, so they can't sit behind login.
-const PUBLIC_PREFIXES = ['/login', '/api/auth/', '/api/telegram/webhook', '/api/cron/', '/share/', '/api/share/', '/manifest.webmanifest', '/scorecard-icon-'];
+const PUBLIC_PREFIXES = ['/login', '/api/auth/', '/api/telegram/webhook', '/api/cron/', '/api/ghl/', '/share/', '/api/share/', '/manifest.webmanifest', '/scorecard-icon-'];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
