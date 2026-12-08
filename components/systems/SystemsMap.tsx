@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { DEPTS, KINDS, STATES, filterStages, type SystemItem, type SystemStage } from '@/lib/systemsMap';
 
 // /systems: every stage of the customer journey and every system behind it,
@@ -13,9 +13,29 @@ async function swap(kind: 'items' | 'stages', a: { id: string; sort_order: numbe
   await call(`/api/systems/${kind}/${b.id}`, 'PATCH', { sort_order: ao });
 }
 
+// Local, instant update of the page; the server write follows and a reload syncs.
+type Mutate = (fn: (s: SystemStage[]) => SystemStage[]) => void;
+const MutateCtx = createContext<Mutate>(() => {});
+
+// Swap two neighbours in a list, keeping each row's own sort_order slot.
+function swapIn<T extends { id: string; sort_order: number }>(list: T[], aId: string, bId: string): T[] {
+  const ai = list.findIndex((x) => x.id === aId), bi = list.findIndex((x) => x.id === bId);
+  if (ai < 0 || bi < 0) return list;
+  const out = [...list];
+  out[ai] = { ...list[bi], sort_order: list[ai].sort_order };
+  out[bi] = { ...list[ai], sort_order: list[bi].sort_order };
+  return out;
+}
+
+// Runs a write; on failure tells the user and reloads the real state.
+async function write(fn: () => Promise<unknown>, onChanged: () => void) {
+  try { await fn(); } catch (e) { alert(`Couldn't save: ${(e as Error).message}`); }
+  onChanged();
+}
+
 async function call(url: string, method: string, body?: unknown) {
   const res = await fetch(url, {
-    method, headers: body ? { 'content-type': 'application/json' } : undefined,
+    method, cache: 'no-store', headers: body ? { 'content-type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => null);
@@ -62,16 +82,22 @@ function ItemForm({ initial, onSave, onCancel }: {
 
 function ItemRow({ item, prev, next, onChanged }: { item: SystemItem; prev?: SystemItem; next?: SystemItem; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
+  const mutate = useContext(MutateCtx);
   if (editing) {
     return (
       <ItemForm initial={itemDraft(item)} onCancel={() => setEditing(false)}
         onSave={async (d) => { await call(`/api/systems/items/${item.id}`, 'PATCH', { ...d, updated_at: item.updated_at }); setEditing(false); onChanged(); }} />
     );
   }
-  const move = async (dir: -1 | 1) => { await swap('items', item, dir < 0 ? prev : next); onChanged(); };
-  const remove = async () => {
+  const move = (dir: -1 | 1) => {
+    const other = dir < 0 ? prev : next; if (!other) return;
+    mutate((all) => all.map((s) => (s.id === item.stage_id ? { ...s, items: swapIn(s.items, item.id, other.id) } : s)));
+    write(() => swap('items', item, other), onChanged);
+  };
+  const remove = () => {
     if (!confirm(`Remove "${item.name}" from the map? It's archived, not deleted.`)) return;
-    await call(`/api/systems/items/${item.id}`, 'DELETE'); onChanged();
+    mutate((all) => all.map((s) => ({ ...s, items: s.items.filter((i) => i.id !== item.id) })));
+    write(() => call(`/api/systems/items/${item.id}`, 'DELETE'), onChanged);
   };
   return (
     <div className="sys-row">
@@ -104,16 +130,22 @@ function StageCard({ stage, index, prev, next, onChanged, searching }: {
   const [d, setD] = useState({ name: stage.name, dept: stage.dept, description: stage.description ?? '' });
   const [err, setErr] = useState<string | null>(null);
   const issues = stage.items.filter((i) => i.issue).length;
+  const mutate = useContext(MutateCtx);
 
   const saveStage = async () => {
     setErr(null);
     try { await call(`/api/systems/stages/${stage.id}`, 'PATCH', { ...d, updated_at: stage.updated_at }); setEditing(false); onChanged(); }
     catch (e) { setErr((e as Error).message); }
   };
-  const move = async (dir: -1 | 1) => { await swap('stages', stage, dir < 0 ? prev : next); onChanged(); };
-  const remove = async () => {
+  const move = (dir: -1 | 1) => {
+    const other = dir < 0 ? prev : next; if (!other) return;
+    mutate((all) => swapIn(all, stage.id, other.id));
+    write(() => swap('stages', stage, other), onChanged);
+  };
+  const remove = () => {
     if (!confirm(`Remove the whole "${stage.name}" stage and its ${stage.items.length} systems from the map? They're archived, not deleted.`)) return;
-    await call(`/api/systems/stages/${stage.id}`, 'DELETE'); onChanged();
+    mutate((all) => all.filter((s) => s.id !== stage.id));
+    write(() => call(`/api/systems/stages/${stage.id}`, 'DELETE'), onChanged);
   };
 
   return (
@@ -178,8 +210,10 @@ export default function SystemsMap() {
     try { setStages(await call('/api/systems', 'GET')); setError(null); }
     catch (e) { setError((e as Error).message); }
   }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional, same load-effect pattern as lib/useReflections.ts
   useEffect(() => { load(); }, [load]);
 
+  const mutate = useCallback<Mutate>((fn) => setStages((cur) => (cur ? fn(cur) : cur)), []);
   const shown = useMemo(() => filterStages(stages ?? [], q), [stages, q]);
   const issues = useMemo(() => (stages ?? []).flatMap((s) => s.items.filter((i) => i.issue).map((i) => ({ s, i }))), [stages]);
   const total = (stages ?? []).reduce((n, s) => n + s.items.length, 0);
@@ -191,6 +225,7 @@ export default function SystemsMap() {
   };
 
   return (
+    <MutateCtx.Provider value={mutate}>
     <div className="sys-page">
       <div className="sys-hero">
         <div className="sys-eyebrow">AC Licensing</div>
@@ -239,5 +274,6 @@ export default function SystemsMap() {
         <button className="sys-add-stage" onClick={() => setAddingStage(true)}>+ Add stage</button>
       ))}
     </div>
+    </MutateCtx.Provider>
   );
 }
