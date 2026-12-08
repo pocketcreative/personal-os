@@ -13,6 +13,7 @@ const TABS = [
   { href: '/media', label: 'Media' },
   { href: '/analytics', label: 'Analytics' },
   { href: '/ta-offer', label: 'TA & Offer' },
+  { href: '/systems', label: 'Systems' },
   { href: '/links', label: 'Links' },
   { href: '/data', label: 'Data' },
 ];
