@@ -80,20 +80,24 @@ async function metaSpend(): Promise<SpendRow[]> {
 
 // Live spend straight from Meta when META_ACCESS_TOKEN is set (system-user
 // token with ads_read, added 9 Dec 2026). Pocket Creative ad account, per ad
-// per day since 2023 (DSP's first campaign started May 2023). Also returns
+// per day for the last 37 months (Meta's limit; DSP's spend before that is not shown). Also returns
 // ad id -> name, since some leads saved the ad id instead of its name.
 const META_ACCOUNT = 'act_1167183333848657';
 async function metaApiSpend(): Promise<{ rows: SpendRow[]; adNames: Map<string, string>; dupNames: string[] } | null> {
   const token = process.env.META_ACCESS_TOKEN;
   if (!token) return null;
   const until = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-  // One read per year, in parallel: per-ad daily rows since 2023 are thousands.
-  const years = Array.from({ length: Number(until.slice(0, 4)) - 2022 }, (_, i) => 2023 + i);
+  // Meta only serves the last 37 months; start a few days inside that.
+  const e = new Date(until + 'T00:00:00Z'); e.setUTCMonth(e.getUTCMonth() - 37); e.setUTCDate(e.getUTCDate() + 3);
+  const earliest = e.toISOString().slice(0, 10);
+  // One read per year, in parallel: per-ad daily rows are thousands.
+  const first = Number(earliest.slice(0, 4));
+  const years = Array.from({ length: Number(until.slice(0, 4)) - first + 1 }, (_, i) => first + i);
   const parts = await Promise.all(years.map(async (y) => {
     const params = new URLSearchParams({
       level: 'ad', time_increment: '1', limit: '500',
       fields: 'campaign_name,ad_id,ad_name,spend,impressions,clicks',
-      time_range: JSON.stringify({ since: `${y}-01-01`, until: y === years[years.length - 1] ? until : `${y}-12-31` }),
+      time_range: JSON.stringify({ since: y === first ? earliest : `${y}-01-01`, until: y === years[years.length - 1] ? until : `${y}-12-31` }),
       access_token: token,
     });
     let url: string | null = `https://graph.facebook.com/v27.0/${META_ACCOUNT}/insights?${params}`;
