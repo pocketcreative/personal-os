@@ -239,7 +239,7 @@ export default function LiveDashboard() {
 
       {data && f && ops && (<>
         <section className="dl-chain">
-          <div className="dl-chain-h"><h2>Where clients get stuck</h2><span>{fmtDate(range.from === '2000-01-01' ? null : range.from)}{range.from === '2000-01-01' ? 'All time' : ` – ${fmtDate(range.to > today() ? today() : range.to)}`} · worst step vs target is your constraint</span></div>
+          <div className="dl-chain-h"><h2>Where clients get stuck</h2><span>{range.from === '2000-01-01' ? 'All time' : `${fmtDate(range.from)} – ${fmtDate(range.to > today() ? today() : range.to)}`} · worst step vs target is your constraint</span></div>
           <div className="dl-steps" style={{ gridTemplateColumns: `repeat(${isLicense ? 10 : 5}, minmax(0, 1fr))` }}>
             <Step {...st()} lbl="Clicks" n={f.clicks.toLocaleString()} rate={f.ctr == null ? undefined : `CTR ${per(f.ctr)}`} />
             <Step {...st()} lbl="Leads" n={f.leads} rate={f.cpl == null ? undefined : `${money(f.cpl)} each`} prev={p ? `${prevLabel} ${p.leads}` : undefined} />
@@ -280,7 +280,7 @@ export default function LiveDashboard() {
               <table className="dl-table"><thead><tr><th>Step</th><th className="r">Cost</th><th className="r">Target</th></tr></thead><tbody>
                 {(['cpl', 'costBooked', 'cpa', 'roas'] as const).map((k) => {
                   const v = f[k]; const ok = onTarget(v, k, data.targets);
-                  return <tr key={k}><td>{TARGET_KEYS.find((x) => x.key === k)?.label}</td><td className={`r b ${ok === false ? 'bad' : ''}`}>{money(v)}</td><td className="r"><TargetEdit k={k} targets={data.targets} onSaved={saveTarget} /></td></tr>;
+                  return <tr key={k}><td>{TARGET_KEYS.find((x) => x.key === k)?.label}</td><td className={`r b ${ok === false ? 'bad' : ''}`}>{fmt(k, v)}</td><td className="r"><TargetEdit k={k} targets={data.targets} onSaved={saveTarget} /></td></tr>;
                 })}
               </tbody></table>
             </div>
