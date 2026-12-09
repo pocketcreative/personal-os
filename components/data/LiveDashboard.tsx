@@ -171,15 +171,17 @@ export default function LiveDashboard() {
     if (!data) return null;
     const ps = data.partners;
     const idx = (n: string) => data.partnerStages.indexOf(n);
-    const out = ps.filter((x) => x.stageIdx >= idx('Refunded')).length;
-    const active = ps.filter((x) => x.stageIdx < idx('Refunded'));
+    // Gone = refunded or churned, matched by name so stage order can change.
+    const gone = (x: { stage: string }) => /refunded|churned|no continuation/i.test(x.stage);
+    const out = ps.filter(gone).length;
+    const active = ps.filter((x) => !gone(x));
     const signed = ps.filter((x) => x.stageIdx >= idx('Agreement completed')).length;
     const inPrep = ps.filter((x) => x.stageIdx === idx('Gameplan Call') || x.stageIdx === idx('Boardroom'));
     const prepDone = inPrep.filter((x) => (x.prep ?? 0) >= 100).length;
-    const boardroomDone = ps.filter((x) => x.stageIdx >= idx('Boardroom completed') && x.stageIdx < idx('Refunded')).length;
+    const boardroomDone = ps.filter((x) => x.stageIdx >= idx('Boardroom completed') && !/refunded/i.test(x.stage)).length;
     const advisory = ps.filter((x) => x.stageIdx === idx('Advisory')).length;
-    const advisoryReached = ps.filter((x) => x.stageIdx >= idx('Advisory') && x.stageIdx !== idx('Refunded')).length;
-    const stopped = ps.filter((x) => x.stageIdx === idx('No continuation')).length;
+    const advisoryReached = ps.filter((x) => x.stageIdx >= idx('Advisory') && !/refunded/i.test(x.stage)).length;
+    const stopped = ps.filter((x) => /churned|no continuation/i.test(x.stage)).length;
     return {
       total: ps.length, active, out, signed, inPrep: inPrep.length, prepDone, boardroomDone, advisory, advisoryReached, stopped,
       signedRate: ps.length ? (signed / ps.length) * 100 : null,
@@ -251,7 +253,7 @@ export default function LiveDashboard() {
             <Step {...st('prepRate')} lbl="Prep done" n={ops.prepDone} rate={ops.inPrep ? `${per(ops.prepRate)} of ${ops.inPrep}` : 'none in prep'} />
             <Step {...st()} lbl="Boardroom" n={ops.boardroomDone} rate="held" />
             <Step {...st()} lbl="Advisory" n={ops.advisoryReached} rate={`${ops.advisory} in it now`} />
-            <Step {...st()} lbl="Continuing" n={data.continuing} rate={ops.stopped ? `${ops.stopped} not continuing` : 'on S$895'} />
+            <Step {...st()} lbl="Continuing" n={data.continuing} rate={ops.stopped ? `${ops.stopped} churned` : 'on S$895'} />
             </>)}
           </div>
           <div className="dl-dept"><div className="m">Marketing</div><div className="s">Sales</div>{isLicense && <div className="o">Ops · all partners</div>}</div>
@@ -309,7 +311,7 @@ export default function LiveDashboard() {
             <Kpi label="Agreement signed" k="signedRate" value={ops.signedRate} prev={null} prevLabel="" targets={data.targets} onSaved={saveTarget} sub={`${ops.signed} of ${ops.total}`} />
             <Kpi label="Prep 100% (in prep now)" k="prepRate" value={ops.prepRate} prev={null} prevLabel="" targets={data.targets} onSaved={saveTarget} sub={`${ops.prepDone} of ${ops.inPrep}`} />
             <Kpi label="1:1 booked this month" k="oneToOneRate" value={ops.oneToOneRate} prev={null} prevLabel="" targets={data.targets} onSaved={saveTarget} sub={`${Math.min(data.oneToOneThisMonth, ops.advisory)} of ${ops.advisory} in advisory`} />
-            <div className="dl-kpi"><div className="dl-kpi-lbl">Paying S$895</div><div className="dl-kpi-v">{data.continuing}</div><div className="dl-kpi-t"><span className="dl-muted">{ops.stopped} not continuing · {ops.out - ops.stopped} refunded</span></div></div>
+            <div className="dl-kpi"><div className="dl-kpi-lbl">Paying S$895</div><div className="dl-kpi-v">{data.continuing}</div><div className="dl-kpi-t"><span className="dl-muted">{ops.stopped} churned · {ops.out - ops.stopped} refunded</span></div></div>
           </div>
           <div className="dl-panel" style={{ marginTop: 10 }}><h3>Partners</h3>
             {data.partners.length === 0 ? <div className="dl-empty">No partners yet. They appear here automatically when a Licensing payment creates their Ops card.</div> : (
