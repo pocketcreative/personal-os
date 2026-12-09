@@ -2,13 +2,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  constraint, funnel, onTarget, previousRange, targetOf, TARGET_KEYS,
-  type Funnel, type LiveData, type Range,
+  byAd, byMagnet, constraint, funnel, OFFERS, onTarget, OTHER_OFFER, previousRange, targetOf, TARGET_KEYS, UNKNOWN_AD,
+  type BreakdownRow, type Funnel, type LiveData, type Range,
 } from '@/lib/dataLive';
 
-// /data (8 Dec 2026): live constraints tracker for the whole Licensing journey.
-// Sales numbers come straight from GHL, spend from the Meta Data tab, targets
-// are edited right here. The old sheet-based dashboard lives at /data/sheet.
+// /data (8 Dec 2026, offer view 9 Dec): ad performance per offer, then by lead
+// magnet and by ad creative, down to the sale; Ops for the License offer.
+// Sales numbers from GHL, spend from Meta, targets edited right here.
 
 type Period = '7d' | 'month' | '90d' | 'all';
 const PERIODS: { id: Period; label: string }[] = [
@@ -28,7 +28,47 @@ const monthName = (d: string) => new Date(d + 'T00:00:00Z').toLocaleString('en-S
 const fmtDate = (d: string | null) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-SG', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : 'never');
 const money = (v: number | null) => (v == null ? '—' : v >= 1000 ? `S$${Math.round(v).toLocaleString()}` : `S$${v.toFixed(v < 10 ? 2 : 0)}`);
 const per = (v: number | null) => (v == null ? '—' : `${v.toFixed(v < 10 && v % 1 ? 1 : 0)}%`);
-const fmt = (key: string, v: number | null) => (TARGET_KEYS.find((k) => k.key === key)?.unit === 'S$' ? money(v) : per(v));
+const times = (v: number | null) => (v == null ? '—' : `${v.toFixed(v < 10 ? 1 : 0)}x`);
+const fmt = (key: string, v: number | null) => {
+  const u = TARGET_KEYS.find((k) => k.key === key)?.unit;
+  return u === 'S$' ? money(v) : u === 'x' ? times(v) : per(v);
+};
+
+const LICENSE = OFFERS[0].name;
+
+// One table row per lead magnet or ad, same columns as the funnel.
+function Breakdown({ rows, first, targets, limit }: { rows: BreakdownRow[]; first: string; targets: Record<string, number>; limit?: number }) {
+  const [all, setAll] = useState(false);
+  if (!rows.length) return <div className="dl-empty">Nothing in this period.</div>;
+  const shown = limit && !all ? rows.slice(0, limit) : rows;
+  const bad = (k: string, v: number | null) => (onTarget(v, k, targets) === false ? 'bad' : onTarget(v, k, targets) ? 'ok' : '');
+  return (
+    <div className="dl-scroll">
+      <table className="dl-table dl-break"><thead><tr>
+        <th>{first}</th><th className="r">Spend</th><th className="r">Leads</th><th className="r">Cost / lead</th><th className="r">Booked</th>
+        <th className="r">Showed</th><th className="r">Closed</th><th className="r">Cost / client</th><th className="r">Cash back</th>
+      </tr></thead><tbody>
+        {shown.map((r) => {
+          const dim = r.name === UNKNOWN_AD || r.name.startsWith('Ads not linked');
+          return (
+            <tr key={r.name} className={dim ? 'dim' : ''}>
+              <td className="b name">{r.name}</td>
+              <td className="r">{r.spend ? money(r.spend) : '—'}</td>
+              <td className="r">{r.leads}</td>
+              <td className={`r ${bad('cpl', r.cpl)}`}>{money(r.cpl)}</td>
+              <td className="r">{r.booked}<span className="dl-muted"> {r.leads ? per(r.bookRate) : ''}</span></td>
+              <td className="r">{r.showed}<span className="dl-muted"> {r.booked ? per(r.showRate) : ''}</span></td>
+              <td className={`r b ${r.closed ? 'ok' : ''}`}>{r.closed}</td>
+              <td className={`r ${bad('cpa', r.cpa)}`}>{money(r.cpa)}</td>
+              <td className={`r ${bad('roas', r.roas)}`}>{times(r.roas)}</td>
+            </tr>
+          );
+        })}
+      </tbody></table>
+      {limit && rows.length > limit && <button className="dl-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}
+    </div>
+  );
+}
 
 function Delta({ now, prev, k, label }: { now: number | null; prev: number | null; k: string; label: string }) {
   if (now == null || prev == null) return null;
@@ -94,7 +134,7 @@ export default function LiveDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [period, setPeriod] = useState<Period>('month');
   const [compare, setCompare] = useState(true);
-  const [offer, setOffer] = useState('Growth Roadmap');
+  const [offer, setOffer] = useState(LICENSE);
 
   useEffect(() => {
     let live = true;
@@ -108,10 +148,10 @@ export default function LiveDashboard() {
   const saveTarget = (k: string, v: number) => setData((d) => (d ? { ...d, targets: { ...d.targets, [k]: v } } : d));
 
   const offers = useMemo(() => {
-    const c = new Map<string, number>();
-    (data?.leads ?? []).forEach((l) => c.set(l.offer, (c.get(l.offer) ?? 0) + 1));
-    return ['All', ...[...c.entries()].sort((a, b) => b[1] - a[1]).map(([o]) => o)];
+    const has = new Set([...(data?.leads ?? []).map((l) => l.offer), ...(data?.spend ?? []).map((x) => x.offer)]);
+    return [...OFFERS.map((o) => o.name), OTHER_OFFER].filter((o) => o === LICENSE || has.has(o));
   }, [data]);
+  const isLicense = offer === LICENSE;
 
   const range = useMemo(() => rangeFor(period), [period]);
   const rangeTo = range.to;
@@ -120,6 +160,9 @@ export default function LiveDashboard() {
   const showPrev = compare && period !== 'all';
   const f: Funnel | null = data ? funnel(data, range, offer) : null;
   const p: Funnel | null = data && showPrev ? funnel(data, prevRange, offer) : null;
+  const magnets = useMemo(() => (data ? byMagnet(data, range, offer) : []), [data, range, offer]);
+  const ads = useMemo(() => (data ? byAd(data, range, offer) : []), [data, range, offer]);
+  const unknownShare = f && f.leads ? Math.round(((ads.find((a) => a.name === UNKNOWN_AD)?.leads ?? 0) / f.leads) * 100) : 0;
 
   // Ops snapshot (not date-filtered: partners are few and long-running).
   const ops = useMemo(() => {
@@ -133,8 +176,10 @@ export default function LiveDashboard() {
     const prepDone = inPrep.filter((x) => (x.prep ?? 0) >= 100).length;
     const boardroomDone = ps.filter((x) => x.stageIdx >= idx('Boardroom completed') && x.stageIdx < idx('Refunded')).length;
     const advisory = ps.filter((x) => x.stageIdx === idx('Advisory')).length;
+    const advisoryReached = ps.filter((x) => x.stageIdx >= idx('Advisory') && x.stageIdx !== idx('Refunded')).length;
+    const stopped = ps.filter((x) => x.stageIdx === idx('No continuation')).length;
     return {
-      total: ps.length, active, out, signed, inPrep: inPrep.length, prepDone, boardroomDone, advisory,
+      total: ps.length, active, out, signed, inPrep: inPrep.length, prepDone, boardroomDone, advisory, advisoryReached, stopped,
       signedRate: ps.length ? (signed / ps.length) * 100 : null,
       prepRate: inPrep.length ? (prepDone / inPrep.length) * 100 : null,
       oneToOneRate: advisory ? (Math.min(data.oneToOneThisMonth, advisory) / advisory) * 100 : null,
@@ -143,7 +188,7 @@ export default function LiveDashboard() {
 
   const worst = f && ops && data ? constraint([
     { key: 'bookRate', value: f.bookRate }, { key: 'showRate', value: f.showRate }, { key: 'closeRate', value: f.closeRate },
-    { key: 'signedRate', value: ops.signedRate }, { key: 'prepRate', value: ops.prepRate }, { key: 'oneToOneRate', value: ops.oneToOneRate },
+    ...(isLicense ? [{ key: 'signedRate', value: ops.signedRate }, { key: 'prepRate', value: ops.prepRate }, { key: 'oneToOneRate', value: ops.oneToOneRate }] : []),
   ], data.targets) : null;
 
   const weeks = useMemo(() => {
@@ -152,7 +197,7 @@ export default function LiveDashboard() {
     const n = 12, out: { label: string; count: number }[] = [];
     for (let i = n - 1; i >= 0; i--) {
       const to = addDays(end, -7 * i), from = addDays(to, -6);
-      out.push({ label: fmtDate(from), count: data.leads.filter((l) => l.date >= from && l.date <= to && (offer === 'All' || l.offer === offer) && !l.unqualified).length });
+      out.push({ label: fmtDate(from), count: data.leads.filter((l) => l.date >= from && l.date <= to && l.offer === offer && !l.unqualified).length });
     }
     return out;
   }, [data, rangeTo, offer]);
@@ -161,7 +206,7 @@ export default function LiveDashboard() {
   const staleSpend = data?.freshness.spend && data.freshness.spend < addDays(today(), -14);
   const tips: Record<string, string> = {
     bookRate: 'Leads aren’t booking. Check the roadmap texts, Nurture Sequence and AI Setter in Systems › Lead.',
-    showRate: 'Booked calls aren’t showing. Check Booking Confirmation and Value Sequence in Systems › Pre-Frame.',
+    showRate: 'Booked calls aren’t showing. Check New Booking (Advisory Call) and Value Sequence in Systems › Pre-Frame.',
     closeRate: 'Calls aren’t closing. Review the sales script in Systems › Advisory Call.',
     signedRate: 'Partners haven’t signed. Check Send Agreement in Systems › Onboarding.',
     prepRate: 'Partners are behind on prep. Check Prep Nudges in Systems › Boardroom Prep, and call them.',
@@ -178,11 +223,11 @@ export default function LiveDashboard() {
   return (
     <div className="dl-page">
       <div className="dl-head">
-        <div><div className="dl-eyebrow">AC License · {offer === 'All' ? 'All offers' : offer}</div><h1>Data</h1></div>
+        <div><div className="dl-eyebrow">Ad performance · {offer}</div><h1>Data</h1></div>
         <div className="dl-controls">
           <div className="dl-seg">{PERIODS.map((x) => <button key={x.id} className={period === x.id ? 'on' : ''} onClick={() => setPeriod(x.id)}>{x.label}</button>)}</div>
           {period !== 'all' && <label className="dl-select"><input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> vs {period === 'month' ? 'last month' : 'previous'}</label>}
-          <select className="dl-select" value={offer} onChange={(e) => setOffer(e.target.value)}>{offers.map((o) => <option key={o} value={o}>{o === 'All' ? 'All offers' : o}</option>)}</select>
+          <select className="dl-select" aria-label="Offer" value={offer} onChange={(e) => setOffer(e.target.value)}>{offers.map((o) => <option key={o} value={o}>{o}</option>)}</select>
         </div>
       </div>
 
@@ -193,18 +238,21 @@ export default function LiveDashboard() {
       {data && f && ops && (<>
         <section className="dl-chain">
           <div className="dl-chain-h"><h2>Where clients get stuck</h2><span>{fmtDate(range.from === '2000-01-01' ? null : range.from)}{range.from === '2000-01-01' ? 'All time' : ` – ${fmtDate(range.to > today() ? today() : range.to)}`} · worst step vs target is your constraint</span></div>
-          <div className="dl-steps">
+          <div className="dl-steps" style={{ gridTemplateColumns: `repeat(${isLicense ? 10 : 5}, minmax(0, 1fr))` }}>
             <Step {...st()} lbl="Clicks" n={f.clicks.toLocaleString()} rate={f.ctr == null ? undefined : `CTR ${per(f.ctr)}`} />
             <Step {...st()} lbl="Leads" n={f.leads} rate={f.cpl == null ? undefined : `${money(f.cpl)} each`} prev={p ? `${prevLabel} ${p.leads}` : undefined} />
             <Step {...st('bookRate')} lbl="Booked" n={f.booked} rate={`${per(f.bookRate)} · target ${per(targetOf(data.targets, 'bookRate'))}`} prev={p ? `${prevLabel} ${per(p.bookRate)}` : undefined} />
             <Step {...st('showRate')} lbl="Showed" n={f.showed} rate={`${per(f.showRate)} · target ${per(targetOf(data.targets, 'showRate'))}`} prev={p ? `${prevLabel} ${per(p.showRate)}` : undefined} />
             <Step {...st('closeRate')} lbl="Closed" n={f.closed} rate={`${per(f.closeRate)} · target ${per(targetOf(data.targets, 'closeRate'))}`} prev={p ? `${prevLabel} ${per(p.closeRate)}` : undefined} />
+            {isLicense && (<>
             <Step {...st('signedRate')} lbl="Signed" n={ops.signed} rate={ops.total ? `${per(ops.signedRate)} of ${ops.total}` : 'no partners yet'} />
             <Step {...st('prepRate')} lbl="Prep done" n={ops.prepDone} rate={ops.inPrep ? `${per(ops.prepRate)} of ${ops.inPrep}` : 'none in prep'} />
             <Step {...st()} lbl="Boardroom" n={ops.boardroomDone} rate="held" />
-            <Step {...st()} lbl="Continuing" n={data.continuing} rate="on S$895" />
+            <Step {...st()} lbl="Advisory" n={ops.advisoryReached} rate={`${ops.advisory} in it now`} />
+            <Step {...st()} lbl="Continuing" n={data.continuing} rate={ops.stopped ? `${ops.stopped} not continuing` : 'on S$895'} />
+            </>)}
           </div>
-          <div className="dl-dept"><div className="m">Marketing</div><div className="s">Sales</div><div className="o">Ops · all partners</div></div>
+          <div className="dl-dept"><div className="m">Marketing</div><div className="s">Sales</div>{isLicense && <div className="o">Ops · all partners</div>}</div>
           {worst && <div className="dl-callout">→ <span><b>Fix this first.</b> {tips[worst]} <Link href="/systems">Open Systems ›</Link></span></div>}
         </section>
 
@@ -228,7 +276,7 @@ export default function LiveDashboard() {
             </div>
             <div className="dl-panel"><h3>Cost per step</h3>
               <table className="dl-table"><thead><tr><th>Step</th><th className="r">Cost</th><th className="r">Target</th></tr></thead><tbody>
-                {(['cpl', 'costBooked', 'cpa'] as const).map((k) => {
+                {(['cpl', 'costBooked', 'cpa', 'roas'] as const).map((k) => {
                   const v = f[k]; const ok = onTarget(v, k, data.targets);
                   return <tr key={k}><td>{TARGET_KEYS.find((x) => x.key === k)?.label}</td><td className={`r b ${ok === false ? 'bad' : ''}`}>{money(v)}</td><td className="r"><TargetEdit k={k} targets={data.targets} onSaved={saveTarget} /></td></tr>;
                 })}
@@ -238,24 +286,40 @@ export default function LiveDashboard() {
         </section>
 
         <section className="dl-sec">
+          <div className="dl-sec-h"><h2>By lead magnet</h2></div>
+          <div className="dl-panel">
+            <p className="dl-note">Which entry point brings buyers, not just leads. Spend is linked by campaign name (the last part after “|”).</p>
+            <Breakdown rows={magnets} first="Lead magnet" targets={data.targets} />
+          </div>
+        </section>
+
+        <section className="dl-sec">
+          <div className="dl-sec-h"><h2>By ad creative</h2></div>
+          <div className="dl-panel">
+            <p className="dl-note">Spend from Meta, leads matched by the ad name GHL saves on each lead.{unknownShare > 0 && <> <b>{unknownShare}% of leads have no ad name saved</b>, so they sit in the last row.</>}</p>
+            <Breakdown rows={ads} first="Ad" targets={data.targets} limit={12} />
+          </div>
+        </section>
+
+        {isLicense && <section className="dl-sec">
           <div className="dl-sec-h"><h2>Ops</h2><Link href="/systems">Systems ›</Link></div>
           <div className="dl-grid">
             <Kpi label="Agreement signed" k="signedRate" value={ops.signedRate} prev={null} prevLabel="" targets={data.targets} onSaved={saveTarget} sub={`${ops.signed} of ${ops.total}`} />
             <Kpi label="Prep 100% (in prep now)" k="prepRate" value={ops.prepRate} prev={null} prevLabel="" targets={data.targets} onSaved={saveTarget} sub={`${ops.prepDone} of ${ops.inPrep}`} />
             <Kpi label="1:1 booked this month" k="oneToOneRate" value={ops.oneToOneRate} prev={null} prevLabel="" targets={data.targets} onSaved={saveTarget} sub={`${Math.min(data.oneToOneThisMonth, ops.advisory)} of ${ops.advisory} in advisory`} />
-            <div className="dl-kpi"><div className="dl-kpi-lbl">Paying S$895</div><div className="dl-kpi-v">{data.continuing}</div><div className="dl-kpi-t"><span className="dl-muted">{ops.out} refunded or stopped</span></div></div>
+            <div className="dl-kpi"><div className="dl-kpi-lbl">Paying S$895</div><div className="dl-kpi-v">{data.continuing}</div><div className="dl-kpi-t"><span className="dl-muted">{ops.stopped} not continuing · {ops.out - ops.stopped} refunded</span></div></div>
           </div>
           <div className="dl-panel" style={{ marginTop: 10 }}><h3>Partners</h3>
             {data.partners.length === 0 ? <div className="dl-empty">No partners yet. They appear here automatically when a Licensing payment creates their Ops card.</div> : (
-              <table className="dl-table"><thead><tr><th>Partner</th><th>Stage</th><th>Since</th><th className="r">Prep</th></tr></thead><tbody>
+              <table className="dl-table"><thead><tr><th>Partner</th><th>Came from</th><th>Stage</th><th>Since</th><th className="r">Prep</th></tr></thead><tbody>
                 {[...data.partners].sort((a, b) => a.stageIdx - b.stageIdx).map((x) => (
-                  <tr key={x.name + x.date}><td className="b">{x.name}</td><td className="dl-muted">{x.stage}</td><td className="dl-muted">{fmtDate(x.date)}</td>
+                  <tr key={x.name + x.date}><td className="b">{x.name}</td><td className="dl-muted">{x.from ?? '—'}</td><td className="dl-muted">{x.stage}</td><td className="dl-muted">{fmtDate(x.date)}</td>
                     <td className={`r b ${x.prep != null && x.prep < 100 ? 'bad' : ''}`}>{x.prep == null ? '—' : `${x.prep}%`}</td></tr>
                 ))}
               </tbody></table>
             )}
           </div>
-        </section>
+        </section>}
         <div className="dl-foot">Live from GHL (leads, stages, partners) · spend {data.freshness.spendSource === 'meta' ? 'live from Meta' : 'from the Meta Data tab (Meta not connected)'} · cohort view: leads counted by the day they came in, stages as they are now.</div>
       </>)}
     </div>

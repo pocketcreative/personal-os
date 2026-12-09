@@ -1,17 +1,17 @@
 import { NextResponse } from 'next/server';
 import { requireEnv } from '@/lib/auth';
 import { serviceClient, USER_ID } from '@/lib/supabase';
-import { SALES_STAGES, type LeadRow, type LiveData, type PartnerRow, type SpendRow } from '@/lib/dataLive';
+import { offerOf, stageFlags, type LeadRow, type LiveData, type PartnerRow, type SpendRow } from '@/lib/dataLive';
 
 // Live numbers for /data (8 Dec 2026). GHL is the source of truth for leads,
-// the sales funnel and partners. Spend comes from the "Meta Data" tab of the
-// Sales sheet (checked against Meta 8 Dec: identical) until a Meta token is
-// added. Cached 5 minutes so the page stays fast.
+// the sales funnel and partners; spend comes live from Meta per ad (the
+// "Meta Data" sheet tab is only a fallback). Cached 5 minutes.
 
 const GHL = 'https://services.leadconnectorhq.com';
 const LOC = '3WWzf2uzvjP26GpU2roX';
 const SALES_PIPELINE = 'OJ1o09NpyoN7qtacDC5H'; // Acquire Clients License
 const OPS_PIPELINE = 'tTJDOzO4DAv5HY6NnYbI';
+const DSP_PIPELINE = 'FZURH1Dxupn9oGQ1tBFx'; // Disruptive Social Program
 const ONE_TO_ONE_CAL = 'hPzPCIDtGl5R6cMhZjhB';
 const PREP_FIELD = 'fQpf6N9dtBgEhoSgXXiB';
 const SHEET_ID = '16MoRRWBuzn05lIqGHCCTBYYS85PgJPMFKW4N77JI-O8';
@@ -70,37 +70,51 @@ async function metaSpend(): Promise<SpendRow[]> {
     return [{
       date: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`,
       campaign: CAMPAIGN_ALIASES[String(r[col('Campaign Name')] ?? '')] ?? String(r[col('Campaign Name')] ?? ''),
+      ad: null, offer: offerOf(String(r[col('Campaign Name')] ?? '')),
       spend: num(r[col('Spend')]), impressions: num(r[col('Impressions')]), clicks: num(r[col('Clicks')]),
     }];
   });
 }
 
 // Live spend straight from Meta when META_ACCESS_TOKEN is set (system-user
-// token with ads_read, added 9 Dec 2026). Pocket Creative ad account.
+// token with ads_read, added 9 Dec 2026). Pocket Creative ad account, per ad
+// per day since 2023 (DSP's first campaign started May 2023). Also returns
+// ad id -> name, since some leads saved the ad id instead of its name.
 const META_ACCOUNT = 'act_1167183333848657';
-async function metaApiSpend(): Promise<SpendRow[] | null> {
+async function metaApiSpend(): Promise<{ rows: SpendRow[]; adNames: Map<string, string> } | null> {
   const token = process.env.META_ACCESS_TOKEN;
   if (!token) return null;
   const until = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   const params = new URLSearchParams({
-    level: 'campaign', time_increment: '1', limit: '500',
-    fields: 'campaign_name,spend,impressions,clicks',
-    time_range: JSON.stringify({ since: '2025-01-01', until }),
+    level: 'ad', time_increment: '1', limit: '500',
+    fields: 'campaign_name,ad_id,ad_name,spend,impressions,clicks',
+    time_range: JSON.stringify({ since: '2023-01-01', until }),
     access_token: token,
   });
   let url: string | null = `https://graph.facebook.com/v27.0/${META_ACCOUNT}/insights?${params}`;
   const out: SpendRow[] = [];
-  for (let i = 0; url && i < 40; i++) {
+  const adNames = new Map<string, string>();
+  for (let i = 0; url && i < 200; i++) {
     const res: Response = await fetch(url, { cache: 'no-store' });
     if (!res.ok) { console.error('meta insights', res.status, (await res.text()).slice(0, 200)); return null; }
     const j = (await res.json()) as { data?: Json[]; paging?: { next?: string } };
     for (const r of j.data ?? []) {
-      out.push({ date: String(r.date_start), campaign: CAMPAIGN_ALIASES[String(r.campaign_name)] ?? String(r.campaign_name),
+      const campaign = CAMPAIGN_ALIASES[String(r.campaign_name)] ?? String(r.campaign_name);
+      adNames.set(String(r.ad_id), String(r.ad_name));
+      out.push({ date: String(r.date_start), campaign, ad: String(r.ad_name), offer: offerOf(campaign),
         spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks) });
     }
     url = j.paging?.next ?? null;
   }
-  return out;
+  return { rows: out, adNames };
+}
+
+// The ad a lead came from: GHL saves the ad name as utm_content (first touch
+// that has one). Some old leads saved the Meta ad id instead.
+function adOf(o: Json, adNames: Map<string, string>): { ad: string | null; campaign: string } {
+  const a = ((o.attributions as Json[]) ?? []).find((x) => x.utmContent);
+  const raw = a ? String(a.utmContent).trim() : '';
+  return { ad: raw ? adNames.get(raw) ?? raw : null, campaign: a ? String(a.utmCampaign ?? '') : '' };
 }
 
 async function build(): Promise<Omit<LiveData, 'targets'>> {
@@ -112,14 +126,21 @@ async function build(): Promise<Omit<LiveData, 'targets'>> {
     if (p.id === OPS_PIPELINE) opsStages.push(String(s.name));
   }
 
-  const [sales, ops, live] = await Promise.all([opportunities(SALES_PIPELINE), opportunities(OPS_PIPELINE), metaApiSpend()]);
-  const spend = live ?? (await metaSpend());
+  const [sales, dsp, ops, live] = await Promise.all([opportunities(SALES_PIPELINE), opportunities(DSP_PIPELINE), opportunities(OPS_PIPELINE), metaApiSpend()]);
+  const spend = live?.rows ?? (await metaSpend());
+  const adNames = live?.adNames ?? new Map<string, string>();
 
-  const leads: LeadRow[] = sales.map((o) => {
-    const name = stageName.get(String(o.pipelineStageId)) ?? '';
-    const idx = (SALES_STAGES as readonly string[]).indexOf(name);
-    return { date: sgDate(String(o.createdAt)), offer: String(o.source || 'Unknown'), stage: idx < 0 ? (name === 'Unqualified' ? 0 : SALES_STAGES.length) : idx, unqualified: name === 'Unqualified' };
-  });
+  const toLead = (o: Json, pipeline: string): LeadRow => {
+    const { ad, campaign } = adOf(o, adNames);
+    const magnet = String(o.source || '').trim() || 'No lead magnet saved';
+    const flags = stageFlags(stageName.get(String(o.pipelineStageId)) ?? '', String(o.status ?? ''));
+    return {
+      date: sgDate(String(o.createdAt)), magnet, ad,
+      offer: pipeline === DSP_PIPELINE ? 'DSP' : offerOf(`${magnet} ${campaign}`),
+      ...flags, value: num(o.monetaryValue),
+    };
+  };
+  const leads: LeadRow[] = [...sales.map((o) => toLead(o, SALES_PIPELINE)), ...dsp.map((o) => toLead(o, DSP_PIPELINE))];
 
   const partners: PartnerRow[] = await Promise.all(ops.map(async (o) => {
     const stage = stageName.get(String(o.pipelineStageId)) ?? '';
@@ -129,7 +150,8 @@ async function build(): Promise<Omit<LiveData, 'targets'>> {
       const f = ((c?.customFields as Json[]) ?? []).find((x) => x.id === PREP_FIELD);
       prep = f && f.value !== '' && f.value != null ? Number(f.value) : null;
     } catch { /* prep stays unknown */ }
-    return { name: String(o.name), date: sgDate(String(o.createdAt)), stage, stageIdx: opsStages.indexOf(stage), prep };
+    const from = sales.find((x) => x.contactId === o.contactId && x.source);
+    return { name: String(o.name), date: sgDate(String(o.createdAt)), stage, stageIdx: opsStages.indexOf(stage), prep, from: from ? String(from.source) : null };
   }));
 
   let continuing = 0;

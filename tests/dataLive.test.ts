@@ -1,26 +1,67 @@
 import { describe, expect, it } from 'vitest';
-import { constraint, funnel, onTarget, previousRange } from '@/lib/dataLive';
+import { byAd, byMagnet, campaignMagnet, constraint, funnel, offerOf, onTarget, previousRange, stageFlags, UNKNOWN_AD, type LeadRow, type SpendRow } from '@/lib/dataLive';
 
-const lead = (date: string, stage: number, offer = 'Growth Roadmap', unqualified = false) => ({ date, stage, offer, unqualified });
+const L = 'Acquire Clients License';
+const lead = (date: string, reached: 0 | 1 | 2 | 3, magnet = 'Growth Roadmap', ad: string | null = 'Ad A', extra: Partial<LeadRow> = {}): LeadRow => ({
+  date, offer: L, magnet, ad, booked: reached >= 1, showed: reached >= 2, closed: reached >= 3, unqualified: false, value: reached >= 3 ? 9800 : 0, ...extra,
+});
+const sp = (date: string, campaign: string, ad: string, spend: number, offer = L): SpendRow => ({ date, campaign, ad, offer, spend, impressions: spend * 50, clicks: spend });
 const data = {
-  leads: [lead('2026-12-02', 0), lead('2026-12-03', 2), lead('2026-12-04', 3), lead('2026-12-05', 4), lead('2026-12-06', 0, 'AA playbook'), lead('2026-11-10', 2), lead('2026-12-07', 0, 'Growth Roadmap', true)],
-  spend: [{ date: '2026-12-02', campaign: '240626 | Leads | Growth Roadmap', spend: 100, impressions: 5000, clicks: 100 }, { date: '2026-12-02', campaign: 'Podcast', spend: 50, impressions: 1, clicks: 1 }],
+  leads: [
+    lead('2026-12-02', 0), lead('2026-12-03', 1), lead('2026-12-04', 2), lead('2026-12-05', 3, 'AA playbook', 'Ad B'),
+    lead('2026-12-06', 0, 'AA Playbook', null), lead('2026-11-10', 1),
+    lead('2026-12-07', 0, 'Growth Roadmap', 'Ad A', { unqualified: true }),
+    lead('2026-12-03', 1, 'DSP TV Funnel', 'Ad D', { offer: 'DSP' }),
+  ],
+  spend: [sp('2026-12-02', '240626 | Leads | Growth Roadmap', 'Ad A', 100), sp('2026-12-02', '120526 | Leads | AA Playbook', 'Ad B', 40), sp('2026-12-02', '210225 | Leads | DSP TV', 'Ad D', 50, 'DSP')],
 };
 const dec = { from: '2026-12-01', to: '2026-12-31' };
 
-describe('funnel', () => {
-  it('counts the cohort by stage reached, for one offer, ignoring unqualified', () => {
-    const f = funnel(data, dec, 'Growth Roadmap');
-    expect([f.leads, f.booked, f.showed, f.closed]).toEqual([4, 3, 2, 1]);
-    expect(f.spend).toBe(100);
-    expect(f.bookRate).toBe(75);
-    expect(f.cpl).toBe(25);
-    expect(f.ctr).toBe(2);
+describe('offers and stages', () => {
+  it('sorts campaigns and lead sources into offers', () => {
+    expect(offerOf('240626 | Leads | Growth Roadmap')).toBe(L);
+    expect(offerOf('AA playbook')).toBe(L);
+    expect(offerOf('[1] Video Set Lead Generation Campaign - Nov 2024')).toBe('DSP');
+    expect(offerOf('190826 | Leads | Scaling Podcast')).toBe('Podcast');
+    expect(offerOf('VanTage Offer | Testing Campaign')).toBe('Other');
   });
-  it('All includes every offer and all spend', () => {
-    const f = funnel(data, dec, 'All');
-    expect(f.leads).toBe(5);
-    expect(f.spend).toBe(150);
+  it('reads progress from stage names, and Not Closed is not closed', () => {
+    expect(stageFlags('Not Closed', 'lost')).toEqual({ booked: true, showed: true, closed: false, unqualified: false });
+    expect(stageFlags('No Show', 'open')).toEqual({ booked: true, showed: false, closed: false, unqualified: false });
+    expect(stageFlags('Closed', 'open').closed).toBe(true);
+    expect(stageFlags('New Lead', 'won').closed).toBe(true);
+    expect(stageFlags('Unqualified', 'open').unqualified).toBe(true);
+  });
+  it('links a campaign to its lead magnet by name', () => {
+    expect(campaignMagnet('240626 | Leads | Growth Roadmap (Retargeting)', ['Growth Roadmap'])).toBe('Growth Roadmap');
+    expect(campaignMagnet('210225 | Leads | DSP TV', ['DSP TV Funnel'])).toBe('DSP TV Funnel');
+    expect(campaignMagnet('Ai Agency offer', ['Growth Roadmap'])).toBeNull();
+  });
+});
+
+describe('funnel', () => {
+  it('counts one offer, ignoring unqualified', () => {
+    const f = funnel(data, dec, L);
+    expect([f.leads, f.booked, f.showed, f.closed]).toEqual([5, 3, 2, 1]);
+    expect(f.spend).toBe(140);
+    expect(f.cpl).toBe(28);
+    expect(f.roas).toBe(70);
+  });
+  it('All includes every offer', () => {
+    expect(funnel(data, dec, 'All').leads).toBe(6);
+    expect(funnel(data, dec, 'All').spend).toBe(190);
+  });
+});
+
+describe('breakdowns add up to the offer', () => {
+  it('lead magnets merge spellings and carry their spend', () => {
+    const rows = byMagnet(data, dec, L);
+    expect(rows.map((r) => [r.name, r.leads, r.spend, r.closed])).toEqual([['Growth Roadmap', 3, 100, 0], ['AA playbook', 2, 40, 1]]);
+  });
+  it('ads, with leads that have no ad name in one row', () => {
+    const rows = byAd(data, dec, L);
+    expect(rows.map((r) => [r.name, r.leads, r.spend])).toEqual([['Ad A', 3, 100], ['Ad B', 1, 40], [UNKNOWN_AD, 1, 0]]);
+    expect(rows.reduce((a, r) => a + r.leads, 0)).toBe(funnel(data, dec, L).leads);
   });
 });
 

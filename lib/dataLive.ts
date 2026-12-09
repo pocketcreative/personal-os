@@ -1,11 +1,14 @@
-// Live /data dashboard (8 Dec 2026). Leads, funnel and partners come straight
-// from GHL; ad spend from the Meta Data tab (matches Meta to the cent, checked
-// 8 Dec). Pure helpers here so they can be tested; fetching lives in
+// Live /data dashboard (8 Dec 2026, offer/lead magnet/ad view 9 Dec 2026).
+// Leads, funnel and partners come straight from GHL; ad spend from Meta at ad
+// level. Pure helpers here so they can be tested; fetching lives in
 // app/api/data/live/route.ts.
 
-export interface LeadRow { date: string; offer: string; stage: number; unqualified: boolean }
-export interface SpendRow { date: string; campaign: string; spend: number; impressions: number; clicks: number }
-export interface PartnerRow { name: string; date: string; stage: string; stageIdx: number; prep: number | null }
+export interface LeadRow {
+  date: string; offer: string; magnet: string; ad: string | null;
+  booked: boolean; showed: boolean; closed: boolean; unqualified: boolean; value: number;
+}
+export interface SpendRow { date: string; campaign: string; ad: string | null; offer: string; spend: number; impressions: number; clicks: number }
+export interface PartnerRow { name: string; date: string; stage: string; stageIdx: number; prep: number | null; from: string | null }
 export interface LiveData {
   leads: LeadRow[];
   spend: SpendRow[];
@@ -17,12 +20,28 @@ export interface LiveData {
   targets: Record<string, number>;
 }
 
-// Sales pipeline order (Acquire Clients License). Anything at or past a step
-// counts as having reached it.
-export const SALES_STAGES = ['New Lead', 'Contacing', 'Booked', 'Conducted', 'Closed'] as const;
-export const BOOKED = 2, SHOWED = 3, CLOSED = 4;
+// Offers, matched on campaign names and lead sources. A new campaign sorts
+// itself as long as its name says the offer or lead magnet. First match wins.
+export const OFFERS: { name: string; match: RegExp }[] = [
+  { name: 'Acquire Clients License', match: /growth roadmap|aa ?playbook|authority agent|aa ?program|advisory call|licen[cs]e/i },
+  { name: 'DSP', match: /\bdsp\b|disruptive social|video set/i }, // "[1] Video Set…" is DSP (Brendan, 9 Dec)
+  { name: 'Podcast', match: /podcast/i },
+];
+export const OTHER_OFFER = 'Other';
+export const offerOf = (text: string) => OFFERS.find((o) => o.match.test(text))?.name ?? OTHER_OFFER;
 
-export const TARGET_KEYS: { key: string; label: string; unit: '%' | 'S$'; better: 'high' | 'low'; fallback: number }[] = [
+// Where a deal sits, read from its stage NAME so renamed or added stages keep
+// working. "No Show" counts as booked, "Not Closed" as showed; closed = won.
+export function stageFlags(stage: string, status: string) {
+  const s = stage.toLowerCase();
+  const unqualified = /unqualified|not interested/.test(s);
+  const closed = status === 'won' || /^(sale )?closed$|^won$/.test(s);
+  const showed = closed || /conducted|not closed|no close/.test(s);
+  const booked = showed || /book|no show|appointment|scheduled/.test(s);
+  return { booked, showed, closed, unqualified };
+}
+
+export const TARGET_KEYS: { key: string; label: string; unit: '%' | 'S$' | 'x'; better: 'high' | 'low'; fallback: number }[] = [
   { key: 'ctr', label: 'Click-through rate', unit: '%', better: 'high', fallback: 1.1 },
   { key: 'cpl', label: 'Cost per lead', unit: 'S$', better: 'low', fallback: 50 },
   { key: 'bookRate', label: 'Booking rate', unit: '%', better: 'high', fallback: 30 },
@@ -30,6 +49,7 @@ export const TARGET_KEYS: { key: string; label: string; unit: '%' | 'S$'; better
   { key: 'closeRate', label: 'Close rate', unit: '%', better: 'high', fallback: 30 },
   { key: 'costBooked', label: 'Cost per booked call', unit: 'S$', better: 'low', fallback: 150 },
   { key: 'cpa', label: 'Cost per client', unit: 'S$', better: 'low', fallback: 600 },
+  { key: 'roas', label: 'Cash back per S$1 of ads', unit: 'x', better: 'high', fallback: 5 },
   { key: 'signedRate', label: 'Agreement signed', unit: '%', better: 'high', fallback: 100 },
   { key: 'prepRate', label: 'Prep 100% done', unit: '%', better: 'high', fallback: 100 },
   { key: 'oneToOneRate', label: '1:1 booked this month', unit: '%', better: 'high', fallback: 100 },
@@ -58,28 +78,84 @@ export function previousRange(r: Range): Range {
 }
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
-// Spend belongs to an offer when the campaign name mentions it.
-export const campaignMatches = (campaign: string, offer: string) =>
-  offer === 'All' || campaign.toLowerCase().includes(offer.toLowerCase());
+// Lead magnet names differ only in capitals or a stray character in GHL
+// ("AA Playbook" / "AA playbook"): compare on letters and digits only.
+export const norm = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]/g, '');
 
-export interface Funnel {
-  spend: number; impressions: number; clicks: number; leads: number; booked: number; showed: number; closed: number;
-  ctr: number | null; cpl: number | null; bookRate: number | null; showRate: number | null; closeRate: number | null;
-  costBooked: number | null; cpa: number | null;
+// A campaign belongs to a lead magnet when its last "|" part names it
+// ("240626 | Leads | Growth Roadmap" -> Growth Roadmap).
+export function campaignMagnet(campaign: string, magnets: string[]): string | null {
+  const tail = norm(campaign.split('|').pop() ?? '');
+  if (!tail) return null;
+  return magnets.find((m) => { const n = norm(m); return n && (n.includes(tail) || tail.includes(n)); }) ?? null;
 }
 
-export function funnel(data: Pick<LiveData, 'leads' | 'spend'>, r: Range, offer: string): Funnel {
-  const leads = data.leads.filter((l) => inRange(l.date, r) && (offer === 'All' || l.offer === offer) && !l.unqualified);
-  const sp = data.spend.filter((s) => inRange(s.date, r) && campaignMatches(s.campaign, offer));
-  const spend = sp.reduce((a, s) => a + s.spend, 0), impressions = sp.reduce((a, s) => a + s.impressions, 0), clicks = sp.reduce((a, s) => a + s.clicks, 0);
-  const booked = leads.filter((l) => l.stage >= BOOKED).length, showed = leads.filter((l) => l.stage >= SHOWED).length;
-  const clients = leads.filter((l) => l.stage >= CLOSED).length;
+export interface Funnel {
+  spend: number; impressions: number; clicks: number; leads: number; booked: number; showed: number; closed: number; cash: number;
+  ctr: number | null; cpl: number | null; bookRate: number | null; showRate: number | null; closeRate: number | null;
+  costBooked: number | null; cpa: number | null; roas: number | null;
+}
+
+export function funnelOf(leads: LeadRow[], spend: SpendRow[]): Funnel {
+  const s = spend.reduce((a, x) => a + x.spend, 0), impressions = spend.reduce((a, x) => a + x.impressions, 0), clicks = spend.reduce((a, x) => a + x.clicks, 0);
+  const q = leads.filter((l) => !l.unqualified);
+  const booked = q.filter((l) => l.booked).length, showed = q.filter((l) => l.showed).length, closed = q.filter((l) => l.closed).length;
+  const cash = q.reduce((a, l) => a + (l.closed ? l.value : 0), 0);
   return {
-    spend, impressions, clicks, leads: leads.length, booked, showed, closed: clients,
-    ctr: pct(clicks, impressions), cpl: leads.length ? spend / leads.length : null,
-    bookRate: pct(booked, leads.length), showRate: pct(showed, booked), closeRate: pct(clients, showed),
-    costBooked: booked ? spend / booked : null, cpa: clients ? spend / clients : null,
+    spend: s, impressions, clicks, leads: q.length, booked, showed, closed, cash,
+    ctr: pct(clicks, impressions), cpl: q.length && s ? s / q.length : null,
+    bookRate: pct(booked, q.length), showRate: pct(showed, booked), closeRate: pct(closed, showed),
+    costBooked: booked && s ? s / booked : null, cpa: closed && s ? s / closed : null, roas: s && cash ? cash / s : null,
   };
+}
+
+// The funnel for one offer over a date range.
+export function funnel(data: Pick<LiveData, 'leads' | 'spend'>, r: Range, offer: string): Funnel {
+  return funnelOf(
+    data.leads.filter((l) => inRange(l.date, r) && (offer === 'All' || l.offer === offer)),
+    data.spend.filter((s) => inRange(s.date, r) && (offer === 'All' || s.offer === offer)),
+  );
+}
+
+export interface BreakdownRow extends Funnel { name: string }
+
+// One row per lead magnet inside an offer, plus a row for spend no lead
+// magnet claims, so the rows always add up to the offer's total.
+export function byMagnet(data: Pick<LiveData, 'leads' | 'spend'>, r: Range, offer: string): BreakdownRow[] {
+  const leads = data.leads.filter((l) => inRange(l.date, r) && l.offer === offer);
+  const spend = data.spend.filter((s) => inRange(s.date, r) && s.offer === offer);
+  const names = new Map<string, string>();
+  for (const l of leads) if (!names.has(norm(l.magnet))) names.set(norm(l.magnet), l.magnet);
+  const magnets = [...names.values()];
+  const spendOf = new Map<string, SpendRow[]>();
+  for (const s of spend) {
+    const m = campaignMagnet(s.campaign, magnets) ?? '';
+    spendOf.set(m, [...(spendOf.get(m) ?? []), s]);
+  }
+  const rows: BreakdownRow[] = magnets.map((m) => ({ name: m, ...funnelOf(leads.filter((l) => norm(l.magnet) === norm(m)), spendOf.get(m) ?? []) }));
+  const loose = spendOf.get('');
+  if (loose?.length) rows.push({ name: 'Ads not linked to a lead magnet', ...funnelOf([], loose) });
+  return rows.sort((a, b) => b.leads - a.leads || b.spend - a.spend);
+}
+
+export const UNKNOWN_AD = 'Unknown ad (no ad name saved)';
+
+// One row per ad creative inside an offer. Leads without an ad name land in
+// one "unknown" row so the rows still add up.
+export function byAd(data: Pick<LiveData, 'leads' | 'spend'>, r: Range, offer: string): BreakdownRow[] {
+  const leads = data.leads.filter((l) => inRange(l.date, r) && l.offer === offer);
+  const spend = data.spend.filter((s) => inRange(s.date, r) && s.offer === offer);
+  const key = (a: string | null) => (a ? norm(a) : '');
+  const names = new Map<string, string>();
+  for (const s of spend) if (s.ad && !names.has(key(s.ad))) names.set(key(s.ad), s.ad);
+  for (const l of leads) if (l.ad && !names.has(key(l.ad))) names.set(key(l.ad), l.ad);
+  const rows: BreakdownRow[] = [...names.entries()].map(([k, name]) => ({
+    name, ...funnelOf(leads.filter((l) => key(l.ad) === k), spend.filter((s) => key(s.ad) === k)),
+  })).filter((x) => x.spend > 0 || x.leads > 0);
+  const unknown = leads.filter((l) => !l.ad);
+  rows.sort((a, b) => b.spend - a.spend || b.leads - a.leads);
+  if (unknown.length) rows.push({ name: UNKNOWN_AD, ...funnelOf(unknown, spend.filter((s) => !s.ad)) });
+  return rows;
 }
 
 // True when a value meets its target (respecting which direction is better).
