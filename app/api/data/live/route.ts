@@ -75,6 +75,34 @@ async function metaSpend(): Promise<SpendRow[]> {
   });
 }
 
+// Live spend straight from Meta when META_ACCESS_TOKEN is set (system-user
+// token with ads_read, added 9 Dec 2026). Pocket Creative ad account.
+const META_ACCOUNT = 'act_1167183333848657';
+async function metaApiSpend(): Promise<SpendRow[] | null> {
+  const token = process.env.META_ACCESS_TOKEN;
+  if (!token) return null;
+  const until = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const params = new URLSearchParams({
+    level: 'campaign', time_increment: '1', limit: '500',
+    fields: 'campaign_name,spend,impressions,clicks',
+    time_range: JSON.stringify({ since: '2025-01-01', until }),
+    access_token: token,
+  });
+  let url: string | null = `https://graph.facebook.com/v27.0/${META_ACCOUNT}/insights?${params}`;
+  const out: SpendRow[] = [];
+  for (let i = 0; url && i < 40; i++) {
+    const res: Response = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) { console.error('meta insights', res.status, (await res.text()).slice(0, 200)); return null; }
+    const j = (await res.json()) as { data?: Json[]; paging?: { next?: string } };
+    for (const r of j.data ?? []) {
+      out.push({ date: String(r.date_start), campaign: CAMPAIGN_ALIASES[String(r.campaign_name)] ?? String(r.campaign_name),
+        spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks) });
+    }
+    url = j.paging?.next ?? null;
+  }
+  return out;
+}
+
 async function build(): Promise<Omit<LiveData, 'targets'>> {
   const pipes = ((await ghl(`/opportunities/pipelines?locationId=${LOC}`)).pipelines as Json[]) ?? [];
   const stageName = new Map<string, string>();
@@ -84,7 +112,8 @@ async function build(): Promise<Omit<LiveData, 'targets'>> {
     if (p.id === OPS_PIPELINE) opsStages.push(String(s.name));
   }
 
-  const [sales, ops, spend] = await Promise.all([opportunities(SALES_PIPELINE), opportunities(OPS_PIPELINE), metaSpend()]);
+  const [sales, ops, live] = await Promise.all([opportunities(SALES_PIPELINE), opportunities(OPS_PIPELINE), metaApiSpend()]);
+  const spend = live ?? (await metaSpend());
 
   const leads: LeadRow[] = sales.map((o) => {
     const name = stageName.get(String(o.pipelineStageId)) ?? '';
@@ -121,7 +150,7 @@ async function build(): Promise<Omit<LiveData, 'targets'>> {
   const last = (xs: string[]) => (xs.length ? xs.reduce((a, b) => (a > b ? a : b)) : null);
   return {
     leads, spend, partners, partnerStages: opsStages, continuing, oneToOneThisMonth,
-    freshness: { leads: last(leads.map((l) => l.date)), spend: last(spend.filter((s) => s.spend > 0).map((s) => s.date)) },
+    freshness: { leads: last(leads.map((l) => l.date)), spend: last(spend.filter((s) => s.spend > 0).map((s) => s.date)), spendSource: live ? 'meta' : 'sheet' },
   };
 }
 

@@ -13,7 +13,7 @@ export interface LiveData {
   partnerStages: string[];
   continuing: number;
   oneToOneThisMonth: number;
-  freshness: { leads: string | null; spend: string | null };
+  freshness: { leads: string | null; spend: string | null; spendSource?: 'meta' | 'sheet' };
   targets: Record<string, number>;
 }
 

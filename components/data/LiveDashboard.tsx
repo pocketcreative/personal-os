@@ -256,7 +256,7 @@ export default function LiveDashboard() {
             )}
           </div>
         </section>
-        <div className="dl-foot">Live from GHL (leads, stages, partners) · spend from the Meta Data tab · cohort view: leads counted by the day they came in, stages as they are now.</div>
+        <div className="dl-foot">Live from GHL (leads, stages, partners) · spend {data.freshness.spendSource === 'meta' ? 'live from Meta' : 'from the Meta Data tab (Meta not connected)'} · cohort view: leads counted by the day they came in, stages as they are now.</div>
       </>)}
     </div>
   );
