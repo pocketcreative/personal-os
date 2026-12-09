@@ -7,6 +7,8 @@ import { offerOf, stageFlags, type LeadRow, type LiveData, type PartnerRow, type
 // the sales funnel and partners; spend comes live from Meta per ad (the
 // "Meta Data" sheet tab is only a fallback). Cached 5 minutes.
 
+export const maxDuration = 60; // per-ad Meta reads since 2023 can take a while on a cold start
+
 const GHL = 'https://services.leadconnectorhq.com';
 const LOC = '3WWzf2uzvjP26GpU2roX';
 const SALES_PIPELINE = 'OJ1o09NpyoN7qtacDC5H'; // Acquire Clients License
@@ -81,32 +83,43 @@ async function metaSpend(): Promise<SpendRow[]> {
 // per day since 2023 (DSP's first campaign started May 2023). Also returns
 // ad id -> name, since some leads saved the ad id instead of its name.
 const META_ACCOUNT = 'act_1167183333848657';
-async function metaApiSpend(): Promise<{ rows: SpendRow[]; adNames: Map<string, string> } | null> {
+async function metaApiSpend(): Promise<{ rows: SpendRow[]; adNames: Map<string, string>; dupNames: string[] } | null> {
   const token = process.env.META_ACCESS_TOKEN;
   if (!token) return null;
   const until = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-  const params = new URLSearchParams({
-    level: 'ad', time_increment: '1', limit: '500',
-    fields: 'campaign_name,ad_id,ad_name,spend,impressions,clicks',
-    time_range: JSON.stringify({ since: '2023-01-01', until }),
-    access_token: token,
-  });
-  let url: string | null = `https://graph.facebook.com/v27.0/${META_ACCOUNT}/insights?${params}`;
-  const out: SpendRow[] = [];
-  const adNames = new Map<string, string>();
-  for (let i = 0; url && i < 200; i++) {
-    const res: Response = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) { console.error('meta insights', res.status, (await res.text()).slice(0, 200)); return null; }
-    const j = (await res.json()) as { data?: Json[]; paging?: { next?: string } };
-    for (const r of j.data ?? []) {
-      const campaign = CAMPAIGN_ALIASES[String(r.campaign_name)] ?? String(r.campaign_name);
-      adNames.set(String(r.ad_id), String(r.ad_name));
-      out.push({ date: String(r.date_start), campaign, ad: String(r.ad_name), offer: offerOf(campaign),
-        spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks) });
+  // One read per year, in parallel: per-ad daily rows since 2023 are thousands.
+  const years = Array.from({ length: Number(until.slice(0, 4)) - 2022 }, (_, i) => 2023 + i);
+  const parts = await Promise.all(years.map(async (y) => {
+    const params = new URLSearchParams({
+      level: 'ad', time_increment: '1', limit: '500',
+      fields: 'campaign_name,ad_id,ad_name,spend,impressions,clicks',
+      time_range: JSON.stringify({ since: `${y}-01-01`, until: y === years[years.length - 1] ? until : `${y}-12-31` }),
+      access_token: token,
+    });
+    let url: string | null = `https://graph.facebook.com/v27.0/${META_ACCOUNT}/insights?${params}`;
+    const out: Json[] = [];
+    for (let i = 0; url && i < 100; i++) {
+      const res: Response = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`meta insights ${res.status} ${(await res.text()).slice(0, 200)}`);
+      const j = (await res.json()) as { data?: Json[]; paging?: { next?: string } };
+      out.push(...(j.data ?? []));
+      url = j.paging?.next ?? null;
     }
-    url = j.paging?.next ?? null;
-  }
-  return { rows: out, adNames };
+    return out;
+  })).catch((e) => { console.error(e); return null; });
+  if (!parts) return null;
+  const adNames = new Map<string, string>();
+  const idsByName = new Map<string, Set<string>>();
+  const rows: SpendRow[] = parts.flat().map((r) => {
+    const campaign = CAMPAIGN_ALIASES[String(r.campaign_name)] ?? String(r.campaign_name);
+    const name = String(r.ad_name);
+    adNames.set(String(r.ad_id), name);
+    idsByName.set(name, (idsByName.get(name) ?? new Set()).add(String(r.ad_id)));
+    return { date: String(r.date_start), campaign, ad: name, offer: offerOf(campaign), spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks) };
+  });
+  // Several ads sharing one name ("New Leads ad") can't be told apart.
+  const dupNames = [...idsByName.entries()].filter(([, ids]) => ids.size > 1).map(([n]) => n);
+  return { rows, adNames, dupNames };
 }
 
 // The ad a lead came from: GHL saves the ad name as utm_content (first touch
@@ -171,7 +184,7 @@ async function build(): Promise<Omit<LiveData, 'targets'>> {
 
   const last = (xs: string[]) => (xs.length ? xs.reduce((a, b) => (a > b ? a : b)) : null);
   return {
-    leads, spend, partners, partnerStages: opsStages, continuing, oneToOneThisMonth,
+    leads, spend, partners, partnerStages: opsStages, continuing, oneToOneThisMonth, dupNames: live?.dupNames ?? [],
     freshness: { leads: last(leads.map((l) => l.date)), spend: last(spend.filter((s) => s.spend > 0).map((s) => s.date)), spendSource: live ? 'meta' : 'sheet' },
   };
 }

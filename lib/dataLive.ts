@@ -16,6 +16,7 @@ export interface LiveData {
   partnerStages: string[];
   continuing: number;
   oneToOneThisMonth: number;
+  dupNames?: string[]; // ad names used by more than one ad
   freshness: { leads: string | null; spend: string | null; spendSource?: 'meta' | 'sheet' };
   targets: Record<string, number>;
 }

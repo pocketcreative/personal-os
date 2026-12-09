@@ -163,6 +163,7 @@ export default function LiveDashboard() {
   const p: Funnel | null = data && showPrev ? funnel(data, prevRange, offer) : null;
   const magnets = useMemo(() => (data ? byMagnet(data, range, offer) : []), [data, range, offer]);
   const ads = useMemo(() => (data ? byAd(data, range, offer) : []), [data, range, offer]);
+  const dupAds = useMemo(() => ads.filter((a) => data?.dupNames?.includes(a.name)).map((a) => a.name), [ads, data]);
   const unknownShare = f && f.leads ? Math.round(((ads.find((a) => a.name === UNKNOWN_AD)?.leads ?? 0) / f.leads) * 100) : 0;
 
   // Ops snapshot (not date-filtered: partners are few and long-running).
@@ -297,7 +298,7 @@ export default function LiveDashboard() {
         <section className="dl-sec">
           <div className="dl-sec-h"><h2>By ad creative</h2></div>
           <div className="dl-panel">
-            <p className="dl-note">Which ad to scale or kill. Spend from Meta, leads matched by the ad name GHL saves on each lead. Hover a call to see why.{unknownShare > 0 && <> <b>{unknownShare}% of leads have no ad name saved</b>, so they sit in the last row.</>}</p>
+            <p className="dl-note">Which ad to scale or kill. Spend from Meta, leads matched by the ad name GHL saves on each lead. Hover a call to see why.{unknownShare > 0 && <> <b>{unknownShare}% of leads have no ad name saved</b>, so they sit in the last row.</>}{dupAds.length > 0 && <> <b>Several ads share the name “{dupAds.join('”, “')}”</b>, so they show as one row. Give each ad its own name to judge them one by one.</>}</p>
             <Breakdown rows={ads} first="Ad" targets={data.targets} limit={12} calls />
           </div>
         </section>
