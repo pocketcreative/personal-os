@@ -178,3 +178,19 @@ export function constraint(steps: { key: string; value: number | null }[], t: Re
   }
   return worst;
 }
+
+// Kill / Scale call per ad, a simple first pass of the Kill & Scale flow:
+// judge only once an ad has spent enough, and judge it on what happened
+// after the lead (booked, closed), not just cost per lead.
+export type AdCall = { call: 'Scale' | 'Kill' | 'Watch' | 'Too early'; why: string };
+export function adCall(r: Funnel, t: Record<string, number>): AdCall {
+  const cpl = targetOf(t, 'cpl');
+  if (r.closed > 0 && ((r.cpa ?? Infinity) <= targetOf(t, 'cpa') || (r.roas ?? 0) >= targetOf(t, 'roas'))) return { call: 'Scale', why: 'Brought clients at or under target cost' };
+  if (r.leads === 0 && r.spend >= 2 * cpl) return { call: 'Kill', why: `Spent ${Math.round(r.spend)} with no leads` };
+  if (r.spend < cpl && r.leads < 3) return { call: 'Too early', why: 'Not enough spend to judge' };
+  if (r.leads >= 3 && (r.cpl ?? 0) > 2 * cpl) return { call: 'Kill', why: 'Leads cost more than twice the target' };
+  if (r.leads >= 5 && r.booked === 0) return { call: 'Kill', why: '5+ leads and nobody booked' };
+  if (r.leads >= 3 && (r.cpl ?? Infinity) <= cpl && (r.bookRate ?? 0) >= targetOf(t, 'bookRate')) return { call: 'Scale', why: 'Cheap leads that book' };
+  return { call: 'Watch', why: 'Mixed results so far' };
+}
+

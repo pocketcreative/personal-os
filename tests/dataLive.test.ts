@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byAd, byMagnet, campaignMagnet, constraint, funnel, offerOf, onTarget, previousRange, stageFlags, UNKNOWN_AD, type LeadRow, type SpendRow } from '@/lib/dataLive';
+import { adCall, byAd, byMagnet, campaignMagnet, constraint, funnel, offerOf, onTarget, previousRange, stageFlags, UNKNOWN_AD, type LeadRow, type SpendRow } from '@/lib/dataLive';
 
 const L = 'Acquire Clients License';
 const lead = (date: string, reached: 0 | 1 | 2 | 3, magnet = 'Growth Roadmap', ad: string | null = 'Ad A', extra: Partial<LeadRow> = {}): LeadRow => ({
@@ -84,5 +84,16 @@ describe('targets', () => {
   it('picks the biggest shortfall as the constraint', () => {
     expect(constraint([{ key: 'bookRate', value: 25 }, { key: 'showRate', value: 20 }, { key: 'closeRate', value: 50 }], { bookRate: 30, showRate: 70, closeRate: 30 })).toBe('showRate');
     expect(constraint([{ key: 'bookRate', value: 40 }], { bookRate: 30 })).toBeNull();
+  });
+});
+
+describe('adCall', () => {
+  const base = funnel({ leads: [], spend: [] }, dec, 'All');
+  const t = { cpl: 50, cpa: 600, roas: 5, bookRate: 30 };
+  it('scales an ad that brought clients cheaply, kills one with spend and no leads', () => {
+    expect(adCall({ ...base, spend: 500, leads: 10, booked: 4, closed: 1, cpa: 500, roas: 19.6 }, t).call).toBe('Scale');
+    expect(adCall({ ...base, spend: 150, leads: 0 }, t).call).toBe('Kill');
+    expect(adCall({ ...base, spend: 20, leads: 1 }, t).call).toBe('Too early');
+    expect(adCall({ ...base, spend: 600, leads: 6, cpl: 100, booked: 0 }, t).call).toBe('Kill');
   });
 });

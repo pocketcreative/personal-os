@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  byAd, byMagnet, constraint, funnel, OFFERS, onTarget, OTHER_OFFER, previousRange, targetOf, TARGET_KEYS, UNKNOWN_AD,
+  adCall, byAd, byMagnet, constraint, funnel, OFFERS, onTarget, OTHER_OFFER, previousRange, targetOf, TARGET_KEYS, UNKNOWN_AD,
   type BreakdownRow, type Funnel, type LiveData, type Range,
 } from '@/lib/dataLive';
 
@@ -37,7 +37,7 @@ const fmt = (key: string, v: number | null) => {
 const LICENSE = OFFERS[0].name;
 
 // One table row per lead magnet or ad, same columns as the funnel.
-function Breakdown({ rows, first, targets, limit }: { rows: BreakdownRow[]; first: string; targets: Record<string, number>; limit?: number }) {
+function Breakdown({ rows, first, targets, limit, calls }: { rows: BreakdownRow[]; first: string; targets: Record<string, number>; limit?: number; calls?: boolean }) {
   const [all, setAll] = useState(false);
   if (!rows.length) return <div className="dl-empty">Nothing in this period.</div>;
   const shown = limit && !all ? rows.slice(0, limit) : rows;
@@ -46,7 +46,7 @@ function Breakdown({ rows, first, targets, limit }: { rows: BreakdownRow[]; firs
     <div className="dl-scroll">
       <table className="dl-table dl-break"><thead><tr>
         <th>{first}</th><th className="r">Spend</th><th className="r">Leads</th><th className="r">Cost / lead</th><th className="r">Booked</th>
-        <th className="r">Showed</th><th className="r">Closed</th><th className="r">Cost / client</th><th className="r">Cash back</th>
+        <th className="r">Showed</th><th className="r">Closed</th><th className="r">Cost / client</th><th className="r">Cash back</th>{calls && <th>Call</th>}
       </tr></thead><tbody>
         {shown.map((r) => {
           const dim = r.name === UNKNOWN_AD || r.name.startsWith('Ads not linked');
@@ -61,6 +61,7 @@ function Breakdown({ rows, first, targets, limit }: { rows: BreakdownRow[]; firs
               <td className={`r b ${r.closed ? 'ok' : ''}`}>{r.closed}</td>
               <td className={`r ${bad('cpa', r.cpa)}`}>{money(r.cpa)}</td>
               <td className={`r ${bad('roas', r.roas)}`}>{times(r.roas)}</td>
+              {calls && <td>{!dim && (() => { const c = adCall(r, targets); return <span className={`dl-call ${c.call.replace(' ', '').toLowerCase()}`} title={c.why}>{c.call}</span>; })()}</td>}
             </tr>
           );
         })}
@@ -296,8 +297,8 @@ export default function LiveDashboard() {
         <section className="dl-sec">
           <div className="dl-sec-h"><h2>By ad creative</h2></div>
           <div className="dl-panel">
-            <p className="dl-note">Spend from Meta, leads matched by the ad name GHL saves on each lead.{unknownShare > 0 && <> <b>{unknownShare}% of leads have no ad name saved</b>, so they sit in the last row.</>}</p>
-            <Breakdown rows={ads} first="Ad" targets={data.targets} limit={12} />
+            <p className="dl-note">Which ad to scale or kill. Spend from Meta, leads matched by the ad name GHL saves on each lead. Hover a call to see why.{unknownShare > 0 && <> <b>{unknownShare}% of leads have no ad name saved</b>, so they sit in the last row.</>}</p>
+            <Breakdown rows={ads} first="Ad" targets={data.targets} limit={12} calls />
           </div>
         </section>
 
