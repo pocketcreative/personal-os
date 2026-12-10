@@ -196,7 +196,9 @@ async function build(): Promise<Omit<LiveData, 'targets'>> {
 export async function GET(req: Request) {
   try {
     const fresh = new URL(req.url).searchParams.get('refresh') === '1';
-    if (fresh || !cache || Date.now() - cache.at > 5 * 60e3) cache = { at: Date.now(), data: await build() };
+    // A Meta hiccup falls back to the sheet (no per-ad spend): keep that for 30s only, not 5 min.
+    const ttl = cache?.data.freshness.spendSource === 'meta' ? 5 * 60e3 : 30e3;
+    if (fresh || !cache || Date.now() - cache.at > ttl) cache = { at: Date.now(), data: await build() };
     const { data: t } = await serviceClient().from('data_targets').select('key,value').eq('user_id', USER_ID);
     const targets = Object.fromEntries((t ?? []).map((r) => [r.key, Number(r.value)]));
     return NextResponse.json({ ...cache.data, targets }, { headers: { 'cache-control': 'no-store' } });
