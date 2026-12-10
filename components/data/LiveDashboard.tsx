@@ -35,6 +35,7 @@ const fmt = (key: string, v: number | null) => {
 };
 
 const LICENSE = OFFERS[0].name;
+const CACHE_KEY = 'pos-data-live-v1';
 
 // One table row per lead magnet or ad, same columns as the funnel.
 function Breakdown({ rows, first, targets, limit, calls }: { rows: BreakdownRow[]; first: string; targets: Record<string, number>; limit?: number; calls?: boolean }) {
@@ -137,12 +138,25 @@ export default function LiveDashboard() {
   const [compare, setCompare] = useState(true);
   const [offer, setOffer] = useState(LICENSE);
 
+  // Show the last numbers this browser loaded straight away, then refresh in
+  // the background (10 Dec, Brendan: no blank screen, no reload from scratch).
+  const [updating, setUpdating] = useState(true);
   useEffect(() => {
     let live = true;
+    try {
+      const saved = localStorage.getItem(CACHE_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (saved) setData(JSON.parse(saved) as LiveData);
+    } catch { /* no saved copy, show the loading layout */ }
     fetch('/api/data/live', { cache: 'no-store' })
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j as LiveData; })
-      .then((d) => { if (live) setData(d); })
-      .catch((e) => { if (live) setError((e as Error).message); });
+      .then((d) => {
+        if (!live) return;
+        setData(d); setError(null);
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(d)); } catch { /* storage full or blocked */ }
+      })
+      .catch((e) => { if (live) setError((e as Error).message); })
+      .finally(() => { if (live) setUpdating(false); });
     return () => { live = false; };
   }, []);
 
@@ -227,7 +241,12 @@ export default function LiveDashboard() {
   return (
     <div className="dl-page">
       <div className="dl-head">
-        <div><div className="dl-eyebrow">Ad performance · {offer}</div><h1>Data</h1></div>
+        <div><div className="dl-eyebrow">Ad performance · {offer}</div><h1>Data</h1>
+          {data && updating && <div className="dl-health"><i className="spin" />Showing your last numbers · loading the latest…</div>}
+          {data && !updating && (data.freshness.spendSource === 'meta'
+            ? <div className="dl-health ok"><i />Live from Meta and GHL · updated {data.freshness.at ? new Date(data.freshness.at).toLocaleTimeString('en-SG', { hour: 'numeric', minute: '2-digit' }) : 'now'}</div>
+            : <div className="dl-health warn"><i />Meta isn’t loading, ad spend is from the backup sheet · refresh in a minute</div>)}
+        </div>
         <div className="dl-controls">
           <div className="dl-seg">{PERIODS.map((x) => <button key={x.id} className={period === x.id ? 'on' : ''} onClick={() => setPeriod(x.id)}>{x.label}</button>)}</div>
           {period !== 'all' && <label className="dl-select"><input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> vs {period === 'month' ? 'last month' : 'previous'}</label>}
@@ -235,8 +254,15 @@ export default function LiveDashboard() {
         </div>
       </div>
 
-      {error && <div className="dl-banner bad">Couldn’t load live data ({error}).</div>}
-      {!data && !error && <div className="dl-muted" style={{ padding: 24 }}>Loading live numbers from GHL…</div>}
+      {error && <div className="dl-banner bad">Couldn’t load the latest numbers ({error}).{data ? ' Showing the last ones loaded.' : ''}</div>}
+      {!data && !error && (
+        <div className="dl-skel" aria-busy="true" aria-label="Loading live numbers">
+          <div className="dl-health"><i />Loading live numbers from Meta and GHL…</div>
+          <div className="dl-skel-chain">{Array.from({ length: 10 }, (_, i) => <span key={i} />)}</div>
+          <div className="dl-skel-grid">{Array.from({ length: 4 }, (_, i) => <span key={i} />)}</div>
+          <div className="dl-skel-table" />
+        </div>
+      )}
       {data && staleSpend && <div className="dl-banner">No ad spend since <b>{fmtDate(data.freshness.spend)}</b>, so cost numbers stop there. Last lead: {fmtDate(data.freshness.leads)}.</div>}
 
       {data && f && ops && (<>

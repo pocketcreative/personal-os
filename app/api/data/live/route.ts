@@ -189,7 +189,7 @@ async function build(): Promise<Omit<LiveData, 'targets'>> {
   const last = (xs: string[]) => (xs.length ? xs.reduce((a, b) => (a > b ? a : b)) : null);
   return {
     leads, spend, partners, partnerStages: opsStages, continuing, oneToOneThisMonth, dupNames: live?.dupNames ?? [],
-    freshness: { leads: last(leads.map((l) => l.date)), spend: last(spend.filter((s) => s.spend > 0).map((s) => s.date)), spendSource: live ? 'meta' : 'sheet' },
+    freshness: { leads: last(leads.map((l) => l.date)), spend: last(spend.filter((s) => s.spend > 0).map((s) => s.date)), spendSource: live ? 'meta' : 'sheet', at: new Date().toISOString() },
   };
 }
 
