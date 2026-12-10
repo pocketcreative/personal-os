@@ -4,6 +4,9 @@ import { SOP_PROGRESS, SOP_SYSTEMS } from '@/lib/types';
 
 // Active by default; ?status=archived to see archived rows.
 export async function GET(req: NextRequest) {
+  // Keep-alive ping: wake the function without reading the database (the full
+  // read every 5-10 min used up Supabase's 5 GB egress, 10 Dec 2026).
+  if (req.nextUrl.searchParams.get('warm') === '1') return NextResponse.json({ ok: true });
   const db = serviceClient();
   const status = req.nextUrl.searchParams.get('status') ?? 'active';
   const { data, error } = await db.from('sops').select('*')

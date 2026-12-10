@@ -28,6 +28,9 @@ type ListRow = { content: string; [key: string]: unknown };
 // filter string, which needs manual escaping for commas/parens in the
 // search term -- not worth it for a search box.
 export async function GET(req: NextRequest) {
+  // Keep-alive ping: wake the function without reading the database (the full
+  // read every 5-10 min used up Supabase's 5 GB egress, 10 Dec 2026).
+  if (req.nextUrl.searchParams.get('warm') === '1') return NextResponse.json({ ok: true });
   const db = serviceClient();
   const status = req.nextUrl.searchParams.get('status') ?? 'active';
   const q = req.nextUrl.searchParams.get('q')?.trim() ?? '';

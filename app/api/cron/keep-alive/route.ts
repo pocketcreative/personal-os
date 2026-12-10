@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
 
   const outcomes = await Promise.allSettled(
     WARM_TARGETS.map((path) =>
-      fetch(`${origin}${path}`, { headers: { 'x-api-secret': apiSecret }, cache: 'no-store' }),
+      fetch(`${origin}${path}?warm=1`, { headers: { 'x-api-secret': apiSecret }, cache: 'no-store' }),
     ),
   );
 
