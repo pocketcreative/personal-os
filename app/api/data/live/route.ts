@@ -128,10 +128,35 @@ async function metaApiSpend(): Promise<{ rows: SpendRow[]; adNames: Map<string, 
 
 // The ad a lead came from: GHL saves the ad name as utm_content (first touch
 // that has one). Some old leads saved the Meta ad id instead.
-function adOf(o: Json, adNames: Map<string, string>): { ad: string | null; campaign: string } {
+// Fallback: quiz leads are created by a GHL workflow, so GHL's own attribution
+// has no UTMs, but the workflow saves them in the contact fields utm_content / utm_campaign.
+function adOf(o: Json, adNames: Map<string, string>, fallback?: { content: string; campaign: string }): { ad: string | null; campaign: string } {
   const a = ((o.attributions as Json[]) ?? []).find((x) => x.utmContent);
-  const raw = a ? String(a.utmContent).trim() : '';
-  return { ad: raw ? adNames.get(raw) ?? raw : null, campaign: a ? String(a.utmCampaign ?? '') : '' };
+  const raw = a ? String(a.utmContent).trim() : (fallback?.content ?? '');
+  const campaign = a ? String(a.utmCampaign ?? '') : (fallback?.campaign ?? '');
+  return { ad: raw ? adNames.get(raw) ?? raw : null, campaign };
+}
+
+const UTM_CONTENT_FIELD = 'EFQPT8sFBGoC1FVyEUqH';
+const UTM_CAMPAIGN_FIELD = 'EzQikFGRAXKkoPUeNCaA';
+
+// Only leads from the last 180 days without an ad name, so a refresh stays a few dozen GHL calls.
+async function utmFallbacks(opps: Json[]): Promise<Map<string, { content: string; campaign: string }>> {
+  const since = Date.now() - 180 * 864e5;
+  const ids = [...new Set(opps
+    .filter((o) => Date.parse(String(o.createdAt)) >= since && !((o.attributions as Json[]) ?? []).some((x) => x.utmContent))
+    .map((o) => String(o.contactId)).filter(Boolean))];
+  const out = new Map<string, { content: string; campaign: string }>();
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const c = (await ghl(`/contacts/${id}`)).contact as Json;
+      const f = (c?.customFields as Json[]) ?? [];
+      const val = (fid: string) => String(f.find((x) => x.id === fid)?.value ?? '').trim();
+      const content = val(UTM_CONTENT_FIELD);
+      if (content) out.set(id, { content, campaign: val(UTM_CAMPAIGN_FIELD) });
+    } catch { /* no fallback for this lead */ }
+  }));
+  return out;
 }
 
 async function build(): Promise<Omit<LiveData, 'targets'>> {
@@ -146,9 +171,10 @@ async function build(): Promise<Omit<LiveData, 'targets'>> {
   const [sales, dsp, ops, live] = await Promise.all([opportunities(SALES_PIPELINE), opportunities(DSP_PIPELINE), opportunities(OPS_PIPELINE), metaApiSpend()]);
   const spend = live?.rows ?? (await metaSpend());
   const adNames = live?.adNames ?? new Map<string, string>();
+  const fallbacks = await utmFallbacks([...sales, ...dsp]);
 
   const toLead = (o: Json, pipeline: string): LeadRow => {
-    const { ad, campaign } = adOf(o, adNames);
+    const { ad, campaign } = adOf(o, adNames, fallbacks.get(String(o.contactId)));
     const magnet = String(o.source || '').trim() || 'No lead magnet saved';
     const flags = stageFlags(stageName.get(String(o.pipelineStageId)) ?? '', String(o.status ?? ''));
     return {
