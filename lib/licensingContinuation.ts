@@ -11,6 +11,7 @@ const GHL_BASE = 'https://services.leadconnectorhq.com';
 const DEFAULT_LOCATION_ID = '3WWzf2uzvjP26GpU2roX';
 export const SCHEDULE_NAME = 'Advisory Continuation (S$895/mo)';
 export const ADVISORY_MONTHS = 4;
+export const NO_CARD_TAG = 's895: no card';
 const PRODUCT_ID = '6addcaed2ce86999861ff55b';
 const PRICE_ID = '6b16155cbef5a99437b60293';
 const AMOUNT = 895;
@@ -123,7 +124,16 @@ export async function scheduleContinuation(
 ): Promise<ScheduleResult> {
   const startDate = addMonths(input.boardroomDay, ADVISORY_MONTHS);
   const contact = { id: input.contactId, name: input.name || 'Partner', email: input.email };
-  const card = await findSavedCard(input.contactId, fetchImpl);
+  let card: SavedCard;
+  try {
+    card = await findSavedCard(input.contactId, fetchImpl);
+  } catch (err) {
+    // No card: tag the contact so the GHL "S$895 no card alert" workflow emails Brendan.
+    if (err instanceof ContinuationError && err.status === 422) {
+      await ghl(fetchImpl, `/contacts/${encodeURIComponent(input.contactId)}/tags`, { method: 'POST', body: { tags: [NO_CARD_TAG] } }).catch(() => {});
+    }
+    throw err;
+  }
   const cardLabel = `${card.brand} ${card.last4}`.trim();
   const existing = await findActiveSchedule(input.contactId, fetchImpl);
   if (existing) {

@@ -89,7 +89,10 @@ describe('scheduleContinuation', () => {
     const { impl, calls } = fakeGhl({ txns: [paid], detail: { t1: 'no card ids here' } });
     await expect(scheduleContinuation({ contactId: 'c1', name: 'Pat', email: 'p@x.com', boardroomDay: '2026-12-14' }, impl))
       .rejects.toThrow(/No saved card/);
-    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    const posts = calls.filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toContain('/contacts/c1/tags');
+    expect(posts[0].body).toEqual({ tags: ['s895: no card'] });
   });
 });
 
