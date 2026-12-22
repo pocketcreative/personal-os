@@ -180,7 +180,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
               </div>
             )}
 
-            <Link href={`/media/templates/${item.type}`} style={{ font: "600 12px 'Inter Tight', sans-serif", color: '#024ADD', display: 'block' }}>Edit the {CONTENT_ITEM_TYPE_LABELS[item.type]} template</Link>
+            {item.type !== 'other' && <Link href={`/media/templates/${item.type}`} style={{ font: "600 12px 'Inter Tight', sans-serif", color: '#024ADD', display: 'block' }}>Edit the {CONTENT_ITEM_TYPE_LABELS[item.type]} template</Link>}
             <button
               onClick={() => { if (confirm(`Delete "${item.name}"? This can't be undone.`)) onDelete(); }}
               style={{ font: "600 13px 'Inter Tight', sans-serif", color: '#c0392b', background: 'transparent', border: '1px solid rgba(192,57,43,.3)', borderRadius: 7, padding: '10px 18px', cursor: 'pointer', marginTop: 12 }}
