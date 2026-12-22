@@ -18,3 +18,9 @@ export function streamSrc(link: string): string {
   const id = driveFileId(link);
   return id ? `/api/media/${id}/stream` : link;
 }
+
+// A posted long video plays through YouTube's own player when the card has no video file.
+export function youtubeEmbed(link: string | null): string | null {
+  const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(link ?? '');
+  return m ? `https://www.youtube-nocookie.com/embed/${m[1]}` : null;
+}

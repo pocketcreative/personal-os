@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cannotPostReason, finishedClipLink } from '@/lib/clipVideo';
+import { youtubeEmbed } from '@/lib/driveVideo';
 import { zernioPostBody } from '@/lib/zernio';
 
 const file = 'https://drive.google.com/file/d/abc123/view?usp=sharing';
@@ -34,4 +35,11 @@ describe('zernioPostBody', () => {
     expect(zernioPostBody({ ...base, platform: 'facebook' }).platforms[0]).toMatchObject({ platformSpecificData: { contentType: 'reel' } });
     expect(zernioPostBody({ ...base, platform: 'instagram' }).platforms[0]).not.toHaveProperty('platformSpecificData');
   });
+});
+
+it('plays YouTube links of every shape, and nothing else', () => {
+  for (const l of ['https://www.youtube.com/watch?v=jf45xHjvSrU', 'https://youtu.be/jf45xHjvSrU?t=3', 'https://www.youtube.com/watch?app=desktop&v=jf45xHjvSrU']) {
+    expect(youtubeEmbed(l)).toBe('https://www.youtube-nocookie.com/embed/jf45xHjvSrU');
+  }
+  for (const l of [null, 'https://www.instagram.com/reel/DhQAY7oxv7X/', 'https://www.youtube.com/@brendan']) expect(youtubeEmbed(l)).toBeNull();
 });

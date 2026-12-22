@@ -8,7 +8,7 @@ import { useContentItemComments } from '@/lib/useContentItemComments';
 import { finishedClipLink } from '@/lib/clipVideo';
 import { placeOf, sgNow } from '@/lib/director';
 import CardActions from './CardActions';
-import { driveViewUrl, streamSrc } from '@/lib/driveVideo';
+import { driveViewUrl, streamSrc, youtubeEmbed } from '@/lib/driveVideo';
 import { CONTENT_ITEM_TYPE_LABELS, type ContentItem, type ContentItemType } from '@/lib/types';
 
 // Client-only (ProseMirror needs the DOM), same code-split pattern as
@@ -111,9 +111,14 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
           />
         </div>
 
+        {!videoLink && youtubeEmbed(item.posted_footage) && (
+          <div style={{ padding: '20px 28px 0' }}>
+            <iframe src={youtubeEmbed(item.posted_footage)!} title={item.name} allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" style={{ width: '100%', maxWidth: 720, aspectRatio: '16 / 9', border: 0, borderRadius: 8, background: '#111', display: 'block' }} />
+          </div>
+        )}
         {videoLink && (
           <div style={{ padding: '20px 28px 0' }}>
-            <video ref={videoRef} src={`${streamSrc(videoLink)}?small=1`} controls playsInline preload="metadata" style={{ width: '100%', maxWidth: 320, maxHeight: '70vh', borderRadius: 8, background: '#111', display: 'block' }} />
+            <video ref={videoRef} src={`${streamSrc(videoLink)}?small=1`} controls playsInline preload="metadata" style={{ width: '100%', maxWidth: item.type === 'lf' || item.type === 'vsl' ? 720 : 320, maxHeight: '70vh', borderRadius: 8, background: '#111', display: 'block' }} />
             <a href={driveViewUrl(videoLink)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 10, font: "600 12px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.55)' }}>Open in Google Drive ↗</a>
           </div>
         )}
