@@ -2,14 +2,14 @@
 import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { DndContext, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import { DndContext, MouseSensor, TouchSensor, pointerWithin, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import ShareControl from '@/components/shares/ShareControl';
 import { useContentItems, type NewItem } from '@/lib/useContentItems';
 import {
-  COLUMNS, TYPE_CODE, movePatch, placeOf, postedLine, sgNow, shortsGroups, splitName, type ColumnId, type Place,
+  COLUMNS, movePatch, placeOf, postedLine, sgNow, shortsGroups, splitName, type ColumnId, type Place,
 } from '@/lib/director';
 import type { ContentItem, ContentItemType } from '@/lib/types';
 import CalendarView from './CalendarView';
@@ -183,13 +183,15 @@ export default function ContentDirector({ initial }: { initial?: string }) {
       if ('problem' in r) return say(r.problem);
       patch = r;
     }
-    const list = entries.filter((e) => e.item && e.place.col === to && e.id !== item.id).map((e) => e.item!);
+    // Order only matters in Ready to edit, or when he reorders inside one column.
+    const reorder = to === 'ready' || to === from;
+    const list = reorder ? entries.filter((e) => e.item && e.place.col === to && e.id !== item.id).map((e) => e.item!) : [];
     const at = list.findIndex((i) => i.id === overId);
     list.splice(at < 0 ? list.length : at, 0, item);
     const before = list.map((i) => ({ id: i.id, sort_order: i.sort_order }));
     const back: Partial<ContentItem> = { stage: item.stage, status: item.status, agent_note: item.agent_note };
     const saved = await Promise.all(list.map((i, n) => (i.id === item.id
-      ? updateItem(i.id, { ...patch, sort_order: n })
+      ? updateItem(i.id, reorder ? { ...patch, sort_order: n } : patch)
       : i.sort_order === n ? i : updateItem(i.id, { sort_order: n }))));
     if (saved.some((r) => !r)) return say('That move didn’t save. Please try again.');
     if (to !== from) {
@@ -252,7 +254,7 @@ export default function ContentDirector({ initial }: { initial?: string }) {
             {shown.some((e) => e.item) && <div className={s.grp}><h2>Not from a long video</h2><ClipRows clips={shown.flatMap((e) => e.item ?? [])} now={now} /></div>}
           </div>
         ) : q && shown.length === 0 ? <span className={s.sm}>No matches</span> : (
-          <DndContext sensors={sensors} onDragStart={() => { justDragged.current = true; }} onDragEnd={dropped} onDragCancel={() => { justDragged.current = false; }}>
+          <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={() => { justDragged.current = true; }} onDragEnd={dropped} onDragCancel={() => { justDragged.current = false; }}>
             <div className={s.board}>
               {COLUMNS.map((c) => (
                 <Column

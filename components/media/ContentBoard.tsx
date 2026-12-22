@@ -37,18 +37,19 @@ function SortableCard({ item, onUpdate }: {
   item: ContentItem;
   onUpdate: (id: string, patch: Partial<ContentItem>) => void;
 }) {
+  const shared = !!useShareContext(); // only Brendan moves cards
   const {
     attributes, listeners, setNodeRef, transform, transition, isDragging,
-  } = useSortable({ id: item.id, disabled: !!useShareContext() }); // moving cards is Brendan's only
+  } = useSortable({ id: item.id, disabled: shared });
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition: transition ?? undefined,
     opacity: isDragging ? 0.4 : 1,
-    cursor: isDragging ? 'grabbing' : 'grab',
+    cursor: shared ? 'pointer' : isDragging ? 'grabbing' : 'grab',
     touchAction: 'manipulation',
   };
   return (
-    <div ref={setNodeRef} style={style} {...listeners} {...attributes}>
+    <div ref={setNodeRef} style={style} {...(shared ? {} : { ...listeners, ...attributes })}>
       <ContentItemCard item={item} onUpdate={onUpdate} />
     </div>
   );
