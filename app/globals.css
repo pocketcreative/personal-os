@@ -374,6 +374,18 @@ body {
   font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--ink-4);
   background: rgba(17, 17, 17, .06); border-radius: 5px; padding: 3px 6px; word-break: break-all; user-select: all;
 }
+.positioning-sub { margin-top: 2px; font: 400 12.5px 'Inter Tight', sans-serif; color: var(--ink-3); }
+.positioning-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.positioning-bar { margin-top: 6px; width: 140px; height: 6px; border-radius: 3px; background: var(--ink-2); overflow: hidden; }
+.positioning-bar > i { display: block; height: 100%; background: var(--brand-blue); }
+.positioning-status { font-weight: 700; white-space: nowrap; color: var(--ink-3); }
+.positioning-status[data-status='In progress'] { color: var(--brand-blue); }
+.positioning-status[data-status='Submitted'] { color: #1b7a3d; }
+.positioning-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.positioning-btn { font: 700 12px 'Inter Tight', sans-serif; border-radius: 6px; padding: 6px 10px; cursor: pointer; border: 1px solid rgba(17,17,17,.15); background: #fff; color: #111; white-space: nowrap; }
+.links-page-table td a.positioning-btn.primary { background: #024ADD; color: #fff; border-color: transparent; }
+.positioning-btn.danger { background: transparent; color: #c0392b; border-color: rgba(192,57,43,.3); }
+.positioning-btn:focus-visible { outline: 2px solid #024ADD; outline-offset: 2px; }
 .links-page-badge {
   display: inline-block; font: 700 11px 'Inter Tight', sans-serif; color: #15803D; background: #DCFCE7;
   border-radius: 999px; padding: 3px 10px;
