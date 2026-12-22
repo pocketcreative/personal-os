@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Readable } from 'node:stream';
 import { driveClient } from '@/lib/googleDrive';
+import { serviceClient } from '@/lib/supabase';
 
 // Streams a Google Drive file through this server so the browser gets a real
 // <video> src it fully controls (no Drive iframe/opaque player), while the
@@ -36,6 +37,13 @@ export async function GET(
   const { fileId } = await params;
   if (!fileId || typeof fileId !== 'string') {
     return NextResponse.json({ error: 'fileId is required' }, { status: 400 });
+  }
+
+  // ?small=1 is the review player asking for the light copy (private bucket,
+  // named by Drive file id). No light copy, or any trouble: the full video.
+  if (req.nextUrl.searchParams.get('small') === '1' && /^[\w-]+$/.test(fileId)) {
+    const { data } = await serviceClient().storage.from('clip-previews').createSignedUrl(`${fileId}.mp4`, 6 * 3600);
+    if (data?.signedUrl) return NextResponse.redirect(data.signedUrl, { status: 302, headers: { 'Cache-Control': 'no-store' } });
   }
 
   let drive;

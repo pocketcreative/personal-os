@@ -113,7 +113,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
 
         {videoLink && (
           <div style={{ padding: '20px 28px 0' }}>
-            <video ref={videoRef} src={streamSrc(videoLink)} controls playsInline preload="metadata" style={{ width: '100%', maxWidth: 320, maxHeight: '70vh', borderRadius: 8, background: '#111', display: 'block' }} />
+            <video ref={videoRef} src={`${streamSrc(videoLink)}?small=1`} controls playsInline preload="metadata" style={{ width: '100%', maxWidth: 320, maxHeight: '70vh', borderRadius: 8, background: '#111', display: 'block' }} />
             <a href={driveViewUrl(videoLink)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 10, font: "600 12px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.55)' }}>Open in Google Drive ↗</a>
           </div>
         )}
