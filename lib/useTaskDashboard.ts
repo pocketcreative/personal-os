@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { readSaved, save } from '@/lib/savedCopy';
 import type { KanbanColumn, Task } from '@/lib/types';
 import { columnPatch } from '@/lib/types';
 import { sortTasks } from '@/lib/taskSort';
@@ -66,7 +67,11 @@ export function useTaskDashboard() {
     setFresh(true);
   }, []);
 
-  useEffect(() => { if (fresh) lastTasks = tasks; }, [fresh, tasks]);
+  useEffect(() => { if (fresh) { lastTasks = tasks; save('tasks', tasks); } }, [fresh, tasks]);
+  useLayoutEffect(() => {
+    const saved = lastTasks ? null : readSaved<Task>('tasks');
+    if (saved) setTasks(saved);
+  }, []);
 
   useEffect(() => {
     load();

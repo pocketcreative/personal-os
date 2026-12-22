@@ -1,11 +1,15 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Panel from '@/components/ui/Panel';
+import { clearSaved } from '@/lib/savedCopy';
 
 export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Logged out: drop the task, video and skill lists this browser remembered.
+  useEffect(() => { clearSaved(); }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

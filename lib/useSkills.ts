@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { readSaved, save } from '@/lib/savedCopy';
 import type { Skill, SkillListItem, SopSystem } from '@/lib/types';
 
 async function fetchSkills(): Promise<{ skills: SkillListItem[]; error: string | null }> {
@@ -38,8 +39,13 @@ export function useSkills() {
 
   const load = useCallback(async () => {
     const result = await fetchSkills();
-    if (!result.error) lastSkills = result.skills;
+    if (!result.error) { lastSkills = result.skills; save('skills', result.skills); }
     if (mountedRef.current) setState({ skills: result.skills, loading: false, error: result.error });
+  }, []);
+
+  useLayoutEffect(() => {
+    const saved = lastSkills ? null : readSaved<SkillListItem>('skills');
+    if (saved) setState({ skills: saved, loading: false, error: null });
   }, []);
 
   useEffect(() => {

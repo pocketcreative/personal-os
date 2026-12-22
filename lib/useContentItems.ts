@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { readSaved, save } from '@/lib/savedCopy';
 import { useShareContext } from '@/lib/shareContext';
 import type { ContentItem, ContentItemType } from '@/lib/types';
 import type { SharedCmsItem } from '@/lib/shares';
@@ -130,12 +131,24 @@ export function useContentItems(type?: ContentItemType, opts?: { summary?: boole
   }, [type, summary, share]);
 
   const hadStart = useRef(!!start);
+  const useSaved = !!opts?.instant && isFullList;
+  useLayoutEffect(() => {
+    const saved = useSaved && !lastFullList ? readSaved<ContentItem>('media') : null;
+    if (!saved) return;
+    hadStart.current = true;
+    setItems(saved);
+    setLoading(false);
+  }, [useSaved]);
   useEffect(() => {
     if (!hadStart.current) setLoading(true);
     hadStart.current = false;
     load();
   }, [load]);
-  useEffect(() => { if (isFullList && !loading) lastFullList = items; }, [isFullList, loading, items]);
+  useEffect(() => {
+    if (!isFullList || loading) return;
+    lastFullList = items;
+    save('media', items.map((i) => ({ ...i, body_md: '' }))); // the board needs no script text
+  }, [isFullList, loading, items]);
 
   // No share-scoped route creates a content item -- a public link only ever
   // edits what's already there (see app/api/share/[token]/content-items/[id]).
