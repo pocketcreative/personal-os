@@ -25,6 +25,8 @@ const PROJECTS: { id: ContentItemType; label: string }[] = [
   { id: 'vsl', label: 'VSL' }, { id: 'other', label: 'Others' },
 ];
 const SHOW = 5;
+// Never cut short: a hidden card here is work nobody sees waiting.
+const SHOW_ALL: ColumnId[] = ['edit', 'review'];
 
 // One card on the board: a video, or all the shorts cut from one long video.
 interface Entry { id: string; href: string; code: string; title: string; place: Place; type: ContentItemType; item?: ContentItem; text: string }
@@ -55,7 +57,8 @@ function Column({ id, label, entries, open, onOpen, children, justDragged }: {
   id: ColumnId; label: string; entries: Entry[]; open: boolean; onOpen: () => void; children?: React.ReactNode; justDragged: React.RefObject<boolean>;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
-  const shown = open ? entries : entries.slice(0, SHOW);
+  const long = entries.length > SHOW && !SHOW_ALL.includes(id);
+  const shown = open || !long ? entries : entries.slice(0, SHOW);
   const [tip, setTip] = useState(false);
   return (
     <section ref={setNodeRef} aria-label={label} className={`${s.col} ${isOver ? s.over : ''} ${entries.length || children ? '' : s.empty}`}>
@@ -68,7 +71,7 @@ function Column({ id, label, entries, open, onOpen, children, justDragged }: {
       <SortableContext items={shown.map((e) => e.id)} strategy={verticalListSortingStrategy}>
         {shown.map((e) => <BoardCard key={e.id} e={e} justDragged={justDragged} />)}
       </SortableContext>
-      {entries.length > SHOW && <button type="button" className={s.more} onClick={onOpen}>{open ? 'Show less' : `Show all ${entries.length}`}</button>}
+      {long && <button type="button" className={s.more} onClick={onOpen}>{open ? 'Show less' : `Show all ${entries.length}`}</button>}
     </section>
   );
 }
