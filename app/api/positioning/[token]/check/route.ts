@@ -4,7 +4,7 @@ import { checkAnswer, parseCheck } from '@/lib/ai/checkAnswer';
 import { checkShareRate, recordShareFailure, tooManyRequests } from '@/lib/shareRateLimit';
 import { corsHeaders, isSheetToken } from '@/lib/positioning';
 
-// PUBLIC (see middleware.ts): the quiz asks if one answer is weak. Each check
+// PUBLIC (see middleware.ts): the quiz asks what detail one answer still lacks. Each check
 // costs money, so it needs a real sheet and is capped per hour, per sheet and in
 // total. Unlike the share limit, no counter means no check.
 const PER_SHEET = 40;
@@ -45,5 +45,5 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!(await underCap(`quiz-check:${data.id}`, PER_SHEET)) || !(await underCap('quiz-check:all', IN_TOTAL))) {
     return NextResponse.json({ question: null }, { headers });
   }
-  return NextResponse.json({ question: await checkAnswer(input.field, input.answer) }, { headers });
+  return NextResponse.json({ question: await checkAnswer(input.field, input.answer, input.asked) }, { headers });
 }
