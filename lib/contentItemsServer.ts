@@ -1,5 +1,7 @@
 import { DEFAULT_POST_TIME, STAGE_OPTIONS, STATUS_OPTIONS, type ContentItem, type ContentItemType, type ZernioPostRef } from '@/lib/types';
-import { cancelZernioPosts, rescheduleZernioPosts, scheduleToZernio } from '@/lib/zernio';
+import { cannotPostReason, finishedClipLink } from '@/lib/clipVideo';
+import { driveFileId } from '@/lib/driveVideo';
+import { cancelZernioPosts, rescheduleZernioPosts, scheduleToZernio, uploadDriveVideoToZernio } from '@/lib/zernio';
 
 // Shared by both the create (POST /api/content-items) and update
 // (PATCH /api/content-items/[id]) paths, so a bad Stage/Status value comes
@@ -54,8 +56,21 @@ export async function syncZernioForPatch(
   // create since Zernio's reschedule endpoint can't add/remove platforms on
   // an existing post): create fresh, cancelling any stale refs first.
   if (!wasScheduled || existingLive.length === 0 || platformsChanged) {
+    // No video, no post. Checked and uploaded before anything live is cancelled,
+    // so a failed upload leaves an already booked post alone.
+    const failAll = (error: string): ZernioPostRef[] => next.platforms.map((platform) => ({
+      platform, account_id: '', post_id: '', status: 'failed', scheduled_for: null, error,
+    }));
+    const reason = cannotPostReason(current);
+    if (reason) return existingLive.length > 0 ? current.zernio_post_ids : failAll(reason);
+    let videoUrl: string;
+    try {
+      videoUrl = await uploadDriveVideoToZernio(driveFileId(finishedClipLink(current)!)!);
+    } catch (e) {
+      return existingLive.length > 0 ? current.zernio_post_ids : failAll((e as Error).message);
+    }
     if (existingLive.length > 0) await cancelZernioPosts(existingLive);
-    return scheduleToZernio({ content: next.caption || next.name, platforms: next.platforms, scheduledForISO });
+    return scheduleToZernio({ content: next.caption || next.name, videoUrl, platforms: next.platforms, scheduledForISO });
   }
 
   // Already scheduled, same platforms -- just reschedule/update the existing

@@ -4,10 +4,29 @@ import { useShareContext } from '@/lib/shareContext';
 import type { ContentItem, ContentItemType } from '@/lib/types';
 import type { SharedCmsItem } from '@/lib/shares';
 
-async function fetchItems(type?: ContentItemType): Promise<ContentItem[]> {
-  const res = await fetch(type ? `/api/content-items?type=${type}` : '/api/content-items');
+// summary=true requests ?summary=1 (see route.ts's SUMMARY_COLUMNS), which
+// drops body_md from the response entirely -- real measured saving: 77 items,
+// 180,663 chars of body_md total, up to 16,007 on one item, that CalendarView
+// was pulling down and discarding on every page load. The response won't
+// have a body_md field at all in that case, so it's patched back in as an
+// inert '' below (the exact same "fill in safe, inert defaults so the same
+// ContentItem-typed components render unmodified" pattern sharedItemToContentItem
+// already uses for SharedCmsItem, just the other field, not a new idea) --
+// this keeps ContentItem's body_md required/non-optional everywhere, rather
+// than threading a second narrower type through every component that accepts
+// ContentItem (ContentItemCard, ContentTable, DraggableItemPill, SortableCard).
+// Callers that actually need real content (the board's own search-by-content
+// box, the item detail editor) never pass summary, so they still get the
+// real field untouched.
+async function fetchItems(type?: ContentItemType, summary?: boolean): Promise<ContentItem[]> {
+  const params = new URLSearchParams();
+  if (type) params.set('type', type);
+  if (summary) params.set('summary', '1');
+  const qs = params.toString();
+  const res = await fetch(`/api/content-items${qs ? `?${qs}` : ''}`);
   if (!res.ok) { console.error('fetchItems failed', res.status, await res.text()); return []; }
-  return res.json();
+  const data = await res.json() as ContentItem[];
+  return summary ? data.map((i) => ({ ...i, body_md: i.body_md ?? '' })) : data;
 }
 
 async function createItem(type: ContentItemType, name: string): Promise<ContentItem | null> {
@@ -70,17 +89,23 @@ async function patchSharedItem(token: string, id: string, patch: Partial<Content
 
 // type omitted = every type together, which is exactly what the calendar
 // needs (one real query across all 5, see migration 0034's header note).
-export function useContentItems(type?: ContentItemType) {
+// opts.summary = true requests the lighter body_md-free payload (see
+// fetchItems above) -- only CalendarView passes this today; every other
+// caller (the board, item detail) defaults to the full fetch unchanged.
+// Share-scoped reads are unaffected either way: fetchSharedItems always
+// returns SharedCmsItem's fixed field set regardless of this flag.
+export function useContentItems(type?: ContentItemType, opts?: { summary?: boolean }) {
   const share = useShareContext();
+  const summary = opts?.summary ?? false;
   const [items, setItems] = useState<ContentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const dirtyRef = useRef(false);
 
   const load = useCallback(async () => {
-    const data = share ? await fetchSharedItems(share.token, type) : await fetchItems(type);
+    const data = share ? await fetchSharedItems(share.token, type) : await fetchItems(type, summary);
     if (!dirtyRef.current) setItems(data);
     setLoading(false);
-  }, [type, share]);
+  }, [type, summary, share]);
 
   useEffect(() => { setLoading(true); load(); }, [load]);
 

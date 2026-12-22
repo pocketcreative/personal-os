@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+import { driveClient } from '@/lib/googleDrive';
 import type { ZernioPostRef } from '@/lib/types';
 
 // Real server-side Zernio REST client -- NOT a stub. Confirmed 2026-09-30 via
@@ -57,12 +59,64 @@ async function zernioFetch(path: string, init: RequestInit) {
   return body as Record<string, unknown>;
 }
 
+// Copies one Drive video into Zernio's storage and returns the address a post
+// can use. Streamed, never held in memory. Zernio keeps an unused upload for 7
+// days and copies it to permanent storage once a post uses it, so posts booked
+// weeks ahead keep their video.
+export async function uploadDriveVideoToZernio(fileId: string): Promise<string> {
+  const drive = driveClient();
+  const meta = await drive.files.get({ fileId, fields: 'name,size,mimeType', supportsAllDrives: true });
+  const size = Number(meta.data.size ?? 0);
+  const contentType = meta.data.mimeType ?? '';
+  if (!contentType.startsWith('video/') || !size) throw new Error('The Drive link is not a video file');
+
+  const presign = await zernioFetch('/media/presign', {
+    method: 'POST',
+    body: JSON.stringify({ filename: `${fileId}.mp4`, contentType, size }),
+  });
+  const uploadUrl = presign.uploadUrl as string | undefined;
+  const publicUrl = presign.publicUrl as string | undefined;
+  if (!uploadUrl || !publicUrl) throw new Error('Zernio did not return an upload address');
+
+  const file = await drive.files.get(
+    { fileId, alt: 'media', supportsAllDrives: true },
+    { responseType: 'stream' },
+  );
+  const put = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': contentType, 'Content-Length': String(size) },
+    body: Readable.toWeb(file.data as unknown as Readable) as unknown as BodyInit,
+    duplex: 'half',
+  } as RequestInit & { duplex: 'half' });
+  if (!put.ok) throw new Error(`Video upload to Zernio failed (${put.status})`);
+  return publicUrl;
+}
+
+// The body for one platform's post. Instagram turns a single video into a Reel
+// by itself; Facebook posts a plain video unless it is told "reel".
+export function zernioPostBody(params: {
+  content: string; videoUrl: string; scheduledForISO: string; platform: string; accountId: string;
+}) {
+  return {
+    content: params.content,
+    mediaItems: [{ type: 'video', url: params.videoUrl }],
+    scheduledFor: params.scheduledForISO,
+    timezone: 'Asia/Singapore',
+    platforms: [{
+      platform: params.platform,
+      accountId: params.accountId,
+      ...(params.platform === 'facebook' ? { platformSpecificData: { contentType: 'reel' } } : {}),
+    }],
+  };
+}
+
 // Real POST /v1/posts, one call per platform (Zernio can take multiple
 // platforms in one post, but keeping it one-call-per-platform here means a
 // per-platform failure doesn't sink the others, and each gets its own
 // tracked post_id in zernio_post_ids).
 export async function scheduleToZernio(params: {
   content: string;
+  videoUrl: string; // from uploadDriveVideoToZernio -- a post never goes out without its video
   platforms: string[];
   scheduledForISO: string; // local (Asia/Singapore) time, no Z suffix -- matches Zernio's scheduledFor + timezone contract
 }): Promise<ZernioPostRef[]> {
@@ -87,12 +141,10 @@ export async function scheduleToZernio(params: {
     try {
       const res = await zernioFetch('/posts', {
         method: 'POST',
-        body: JSON.stringify({
-          content: params.content,
-          scheduledFor: params.scheduledForISO,
-          timezone: 'Asia/Singapore',
-          platforms: [{ platform: account.platform, accountId: account.accountId }],
-        }),
+        body: JSON.stringify(zernioPostBody({
+          content: params.content, videoUrl: params.videoUrl, scheduledForISO: params.scheduledForISO,
+          platform: account.platform, accountId: account.accountId,
+        })),
       });
       const post = res.post as { _id?: string } | undefined;
       results.push({

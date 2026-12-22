@@ -155,7 +155,11 @@ function MobileDayCell({
 }
 
 export default function CalendarView() {
-  const { items, loading, updateItem } = useContentItems();
+  // summary: true -- the calendar only ever reads post_date/post_time/name/
+  // type/stage/status (see byDate/conflictingIds/DraggableItemPill above),
+  // never body_md, so it skips fetching and discarding the full content of
+  // every item across all 5 types on every page load (see useContentItems.ts).
+  const { items, loading, updateItem } = useContentItems(undefined, { summary: true });
   const share = useShareContext();
   const [cursor, setCursor] = useState(() => new Date());
   // Mobile day-detail selection -- defaults to today when today falls in

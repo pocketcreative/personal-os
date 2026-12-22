@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useContentItems } from '@/lib/useContentItems';
 import { useContentItemComments } from '@/lib/useContentItemComments';
+import { finishedClipLink } from '@/lib/clipVideo';
 import { driveViewUrl, streamSrc } from '@/lib/driveVideo';
 import {
   CONFLICT_WINDOW_MINUTES, CONTENT_ITEM_TYPE_LABELS, STAGE_OPTIONS, STATUS_OPTIONS,
@@ -52,7 +53,7 @@ export default function ItemDetail({ id }: { id: string }) {
   if (loading) return <div style={{ padding: 40, font: "500 13px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)' }}>Loading…</div>;
   if (!item) return <div style={{ padding: 40, font: "500 13px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)' }}>Item not found. <Link href="/media">Back to Calendar</Link></div>;
 
-  return <ItemDetailInner item={item} allItems={items} onUpdate={updateItem} onDelete={async () => { await deleteItem(item.id); router.push(`/media/${item.type}`); }} />;
+  return <ItemDetailInner key={item.id} item={item} allItems={items} onUpdate={updateItem} onDelete={async () => { await deleteItem(item.id); router.push(`/media/${item.type}`); }} />;
 }
 
 function ItemDetailInner({ item, allItems, onUpdate, onDelete }: {
@@ -61,6 +62,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onDelete }: {
   onUpdate: (id: string, patch: Partial<ContentItem>) => Promise<ContentItem | null>;
   onDelete: () => void;
 }) {
+  const router = useRouter();
   const [name, setName] = useState(item.name);
   const [bodyDraft, setBodyDraft] = useState(item.body_md);
   // Local draft, saved only on blur -- NOT a controlled value+onChange save
@@ -105,13 +107,23 @@ function ItemDetailInner({ item, allItems, onUpdate, onDelete }: {
     const body = commentDraft.trim();
     if (!body || postingComment) return;
     setPostingComment(true);
-    const seconds = commentTs.trim() ? Number(commentTs.trim()) : null;
+    const typed = commentTs.trim();
+    const seconds = typed ? Number(typed) : videoRef.current ? Math.floor(videoRef.current.currentTime) : null;
     const ok = await addComment(body, Number.isFinite(seconds) ? seconds : null);
     setPostingComment(false);
     if (ok) { setCommentDraft(''); setCommentTs(''); }
   }
 
-  const rawFootageIsVideo = item.type === 'lts' && !!item.raw_footage && /\/file\/d\//.test(item.raw_footage);
+  // The clip itself wins. reference_video often holds a plain text note, which
+  // used to hide the player on 20 of the 28 LTS cards.
+  const clipLink = finishedClipLink(item);
+  const videoLink = clipLink ?? (item.reference_video && /\/file\/d\//.test(item.reference_video) ? item.reference_video : null);
+
+  const waiting = allItems.filter((i) => i.type === item.type && i.status === 'To Review' && i.id !== item.id);
+  async function approve() {
+    const saved = await onUpdate(item.id, { status: 'Complete' });
+    if (saved) router.push(waiting.length > 0 ? `/media/item/${waiting[0].id}` : `/media/${item.type}`);
+  }
 
   // Same-day-same-time conflict check (the real thing Brendan's trying to
   // catch: two items posting within minutes of each other). Only meaningful
@@ -144,6 +156,28 @@ function ItemDetailInner({ item, allItems, onUpdate, onDelete }: {
           </Link>
         </div>
 
+        {videoLink && (
+          <div style={{ padding: '20px 28px 0' }}>
+            <video ref={videoRef} src={streamSrc(videoLink)} controls playsInline preload="metadata" style={{ width: '100%', maxWidth: 320, maxHeight: '70vh', borderRadius: 8, background: '#111', display: 'block' }} />
+            <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+              {clipLink && item.status === 'To Review' && (
+                <button onClick={approve} style={{ font: "700 14px 'Inter Tight', sans-serif", color: '#fff', background: '#024ADD', border: 'none', borderRadius: 8, padding: '12px 22px', cursor: 'pointer' }}>
+                  Approve
+                </button>
+              )}
+              {clipLink && item.status === 'To Review' && (
+                <button onClick={() => setActiveTab('comments')} style={{ font: "700 14px 'Inter Tight', sans-serif", color: '#024ADD', background: '#fff', border: '1px solid #024ADD', borderRadius: 8, padding: '11px 20px', cursor: 'pointer' }}>
+                  Write a note
+                </button>
+              )}
+              <a href={driveViewUrl(videoLink)} target="_blank" rel="noopener noreferrer" style={{ font: "600 12px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.55)' }}>Open in Google Drive ↗</a>
+              {clipLink && item.status === 'To Review' && (
+                <span style={{ font: "500 12px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.55)' }}>{waiting.length} more to review. Approve never posts anything.</span>
+              )}
+            </div>
+          </div>
+        )}
+
         <div style={{ display: 'flex', gap: 8, padding: '14px 28px 0' }}>
           <button onClick={() => setActiveTab('details')} style={{
             font: "700 11px 'Archivo', sans-serif", letterSpacing: '.05em', textTransform: 'uppercase',
@@ -162,19 +196,6 @@ function ItemDetailInner({ item, allItems, onUpdate, onDelete }: {
           <div style={{ padding: '20px 28px 28px' }}>
             <ZernioBadge item={item} />
 
-            {item.reference_video && /\/file\/d\//.test(item.reference_video) && (
-              <div style={{ marginBottom: 20 }}>
-                <label style={labelStyle}>Review Video</label>
-                <video ref={videoRef} src={streamSrc(item.reference_video)} controls playsInline style={{ width: '100%', maxWidth: 480, borderRadius: 8, background: '#111', display: 'block' }} />
-                <a href={driveViewUrl(item.reference_video)} target="_blank" rel="noopener noreferrer" style={{ font: "600 11px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)', marginTop: 6, display: 'inline-block' }}>Open in Google Drive ↗</a>
-              </div>
-            )}
-            {rawFootageIsVideo && !item.reference_video && (
-              <div style={{ marginBottom: 20 }}>
-                <label style={labelStyle}>Clip</label>
-                <video ref={videoRef} src={streamSrc(item.raw_footage!)} controls playsInline style={{ width: '100%', maxWidth: 480, borderRadius: 8, background: '#111', display: 'block' }} />
-              </div>
-            )}
 
             <div style={{ display: 'flex', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
               <div style={{ flex: '1 1 160px' }}>
@@ -288,7 +309,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onDelete }: {
             <div style={{ borderTop: '1px solid rgba(17,17,17,.08)', paddingTop: 14, marginTop: 8 }}>
               <textarea value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)} placeholder="What needs changing…" style={{ ...fieldStyle, minHeight: 70, resize: 'vertical', marginBottom: 8 }} />
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <input value={commentTs} onChange={(e) => setCommentTs(e.target.value)} placeholder="Seconds (optional)" style={{ ...fieldStyle, flex: '0 0 140px', width: 140 }} />
+                <input value={commentTs} onChange={(e) => setCommentTs(e.target.value)} placeholder={videoLink ? 'Uses the video time' : 'Seconds (optional)'} style={{ ...fieldStyle, flex: '0 0 140px', width: 140 }} />
                 <span style={{ flex: 1 }} />
                 <button onClick={submitComment} disabled={postingComment} style={{ font: "600 13px 'Inter Tight', sans-serif", color: '#fff', background: '#111', border: 'none', borderRadius: 7, padding: '10px 18px', cursor: 'pointer', opacity: postingComment ? 0.6 : 1 }}>{postingComment ? 'Posting…' : 'Comment'}</button>
               </div>

@@ -4,6 +4,9 @@ import { invalidStageOrStatus, syncZernioForPatch } from '@/lib/contentItemsServ
 import { cancelZernioPosts } from '@/lib/zernio';
 import type { ContentItem, ContentItemType } from '@/lib/types';
 
+export const runtime = 'nodejs';
+export const maxDuration = 60; // scheduling copies the video from Drive to Zernio
+
 const PATCHABLE = new Set([
   'name', 'stage', 'status', 'post_date', 'post_time', 'raw_footage', 'posted_footage', 'reference_video',
   'asset_link', 'platforms', 'caption', 'body_md', 'sort_order',

@@ -2,16 +2,36 @@ import { NextRequest, NextResponse } from 'next/server';
 import { serviceClient, USER_ID } from '@/lib/supabase';
 import { CONTENT_ITEM_TYPES, DEFAULT_STAGE, DEFAULT_STATUS, STAGE_OPTIONS, type ContentItemType } from '@/lib/types';
 
+// Every real content_items column except body_md -- confirmed against
+// migrations 0034/0035/0036/0038, not guessed. body_md is the one field
+// that's genuinely heavy (real measured: 77 items, 180,663 chars total, up
+// to 16,007 on a single item) and the one field CalendarView's unscoped
+// cross-type fetch never reads, so ?summary=1 drops it from the select
+// entirely rather than fetching and discarding it.
+const SUMMARY_COLUMNS = 'id,user_id,type,name,stage,status,post_date,post_time,raw_footage,posted_footage,reference_video,asset_link,platforms,caption,zernio_post_ids,sort_order,notion_page_id,created_at,updated_at';
+
 // GET /api/content-items -- optional ?type=lf filters to one board; omitted
 // returns every type together, which is exactly what the unified calendar
 // needs (one real query across all 5 types, no UNION -- see migration 0034).
+// Optional ?summary=1 excludes body_md (see SUMMARY_COLUMNS above) -- used by
+// CalendarView, which only ever reads post_date/post_time/name/type/stage/
+// status, never the content itself. Board and item-detail reads still use
+// the default full select, since the board's own search box filters on
+// body_md too (see ContentBoard's visibleItems) and the detail page edits it.
 export async function GET(req: NextRequest) {
   const type = req.nextUrl.searchParams.get('type');
+  const summary = req.nextUrl.searchParams.get('summary') === '1';
   if (type && !CONTENT_ITEM_TYPES.includes(type as ContentItemType)) {
     return NextResponse.json({ error: `type must be one of: ${CONTENT_ITEM_TYPES.join(', ')}` }, { status: 400 });
   }
   const db = serviceClient();
-  let query = db.from('content_items').select('*').eq('user_id', USER_ID);
+  // Branched rather than `.select(summary ? SUMMARY_COLUMNS : '*')` -- supabase-js
+  // computes each select()'s return type from its argument as a literal string at
+  // compile time, and a ternary widens that to a union it can't parse (real
+  // ParserError build failure, not a style preference).
+  let query = summary
+    ? db.from('content_items').select(SUMMARY_COLUMNS).eq('user_id', USER_ID)
+    : db.from('content_items').select('*').eq('user_id', USER_ID);
   if (type) query = query.eq('type', type);
   // Manually-dragged items (sort_order set) come first, in that order;
   // items never dragged (sort_order still null) fall back to newest-first,
