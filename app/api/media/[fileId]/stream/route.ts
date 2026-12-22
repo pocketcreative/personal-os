@@ -8,8 +8,6 @@ import { driveClient } from '@/lib/googleDrive';
 // the bytes, it just proxies them through, one request at a time.
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// Close to Brendan: from the US, clips took 11 to 13 seconds to show a picture.
-export const preferredRegion = 'sin1';
 
 type DriveErrorLike = {
   code?: number | string;
