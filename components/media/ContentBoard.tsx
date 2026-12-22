@@ -39,7 +39,7 @@ function SortableCard({ item, onUpdate }: {
 }) {
   const {
     attributes, listeners, setNodeRef, transform, transition, isDragging,
-  } = useSortable({ id: item.id });
+  } = useSortable({ id: item.id, disabled: !!useShareContext() }); // moving cards is Brendan's only
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition: transition ?? undefined,

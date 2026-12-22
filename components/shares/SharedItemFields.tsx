@@ -1,10 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
 import MarkdownContent from '@/components/skills/MarkdownContent';
-import { STAGE_OPTIONS, STATUS_OPTIONS, type ContentItem, type ContentItemType } from '@/lib/types';
+import type { ContentItem } from '@/lib/types';
 
-// The one edit surface a public /share/[token] CMS link is allowed: Stage,
-// Status, and the item's Content -- exactly the fields
+// The one edit surface a public /share/[token] CMS link is allowed: the
+// item's Content -- exactly the field
 // app/api/share/[token]/content-items/[id]/route.ts will actually save.
 // Reused from both ContentItemCard/ContentTable's inline expand (board/table
 // views) and nowhere else -- there's no separate full item-detail page on
@@ -13,14 +13,14 @@ import { STAGE_OPTIONS, STATUS_OPTIONS, type ContentItem, type ContentItemType }
 // never given write access to.
 export default function SharedItemFields({ item, onSave }: {
   item: ContentItem;
-  onSave: (patch: Partial<Pick<ContentItem, 'body_md' | 'stage' | 'status'>>) => void;
+  onSave: (patch: Partial<Pick<ContentItem, 'body_md'>>) => void;
 }) {
   const [bodyDraft, setBodyDraft] = useState(item.body_md);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   useEffect(() => { setBodyDraft(item.body_md); }, [item.id, item.body_md]);
 
-  async function save(patch: Partial<Pick<ContentItem, 'body_md' | 'stage' | 'status'>>) {
+  async function save(patch: Partial<Pick<ContentItem, 'body_md'>>) {
     setSaving(true);
     setSaveMsg(null);
     try {
@@ -34,20 +34,6 @@ export default function SharedItemFields({ item, onSave }: {
 
   return (
     <div onClick={(e) => e.stopPropagation()}>
-      <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-        <label style={{ flex: '1 1 140px' }}>
-          <span style={fieldLabel}>Stage</span>
-          <select value={item.stage} onChange={(e) => save({ stage: e.target.value })} style={fieldStyle}>
-            {STAGE_OPTIONS[item.type as ContentItemType].map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </label>
-        <label style={{ flex: '1 1 140px' }}>
-          <span style={fieldLabel}>Status</span>
-          <select value={item.status ?? ''} onChange={(e) => save({ status: e.target.value })} style={fieldStyle}>
-            {STATUS_OPTIONS[item.type as ContentItemType].map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </label>
-      </div>
       <span style={fieldLabel}>Content</span>
       <textarea
         value={bodyDraft}

@@ -29,9 +29,11 @@ async function fetchItems(type?: ContentItemType, summary?: boolean): Promise<Co
   return summary ? data.map((i) => ({ ...i, body_md: i.body_md ?? '' })) : data;
 }
 
-async function createItem(type: ContentItemType, name: string): Promise<ContentItem | null> {
+export type NewItem = Partial<ContentItem> & { unnumbered?: boolean };
+
+async function createItem(type: ContentItemType, name: string, extra?: NewItem): Promise<ContentItem | null> {
   const res = await fetch('/api/content-items', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, name }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...extra, type, name }),
   });
   if (!res.ok) { console.error('createItem failed', res.status, await res.text()); return null; }
   return res.json();
@@ -63,6 +65,9 @@ function sharedItemToContentItem(i: SharedCmsItem): ContentItem {
   return {
     ...i,
     user_id: '',
+    finished_video: null,
+    agent_note: null,
+    source_item_id: null,
     zernio_post_ids: [],
     comment_count: 0,
     unresolved_comment_count: 0,
@@ -111,10 +116,10 @@ export function useContentItems(type?: ContentItemType, opts?: { summary?: boole
 
   // No share-scoped route creates a content item -- a public link only ever
   // edits what's already there (see app/api/share/[token]/content-items/[id]).
-  const addItem = useCallback(async (itemType: ContentItemType, name: string) => {
+  const addItem = useCallback(async (itemType: ContentItemType, name: string, extra?: NewItem) => {
     if (share) return null;
     dirtyRef.current = true;
-    const created = await createItem(itemType, name);
+    const created = await createItem(itemType, name, extra);
     if (created) setItems((cur) => [created, ...cur]);
     return created;
   }, [share]);

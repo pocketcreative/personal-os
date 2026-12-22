@@ -1,5 +1,6 @@
 import { DEFAULT_POST_TIME, STAGE_OPTIONS, STATUS_OPTIONS, type ContentItem, type ContentItemType, type ZernioPostRef } from '@/lib/types';
 import { cannotPostReason, finishedClipLink } from '@/lib/clipVideo';
+import { sgNow } from '@/lib/director';
 import { driveFileId } from '@/lib/driveVideo';
 import { cancelZernioPosts, rescheduleZernioPosts, scheduleToZernio, uploadDriveVideoToZernio } from '@/lib/zernio';
 
@@ -61,7 +62,8 @@ export async function syncZernioForPatch(
     const failAll = (error: string): ZernioPostRef[] => next.platforms.map((platform) => ({
       platform, account_id: '', post_id: '', status: 'failed', scheduled_for: null, error,
     }));
-    const reason = cannotPostReason(current);
+    const reason = cannotPostReason(current)
+      ?? (scheduledForISO.slice(0, 16) <= sgNow() ? 'That date and time has already passed.' : null);
     if (reason) return existingLive.length > 0 ? current.zernio_post_ids : failAll(reason);
     let videoUrl: string;
     try {

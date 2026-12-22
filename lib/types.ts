@@ -421,11 +421,11 @@ export interface OutreachMessage {
 // Native Content Management System (Phase 1, migration 0034), replacing the
 // Notion "Content Management System (Sept 2026)" page. Distinct from the
 // older ContentPiece/content_pieces above (still live at /media/old).
-export type ContentItemType = 'lf' | 'lts' | 'sf' | 'ad' | 'vsl';
+export type ContentItemType = 'lf' | 'lts' | 'sf' | 'ad' | 'vsl' | 'other';
 
-export const CONTENT_ITEM_TYPES: ContentItemType[] = ['lf', 'lts', 'sf', 'ad', 'vsl'];
+export const CONTENT_ITEM_TYPES: ContentItemType[] = ['lf', 'lts', 'sf', 'ad', 'vsl', 'other'];
 export const CONTENT_ITEM_TYPE_LABELS: Record<ContentItemType, string> = {
-  lf: 'Long Form', lts: 'Long to Short', sf: 'Short Form', ad: 'Ads', vsl: 'VSLs',
+  lf: 'Long Form', lts: 'Long to Short', sf: 'Short Form', ad: 'Ads', vsl: 'VSLs', other: 'Others',
 };
 
 // Exact strings read off each live Notion data source's schema (fetched
@@ -437,20 +437,22 @@ export const STAGE_OPTIONS: Record<ContentItemType, string[]> = {
   sf: ['Draft', 'Pre-Production', 'Production', 'Post Production', 'Scheduled'],
   ad: ['Draft', 'Pre-Production', 'Production', 'Post Production', 'Scheduled'],
   vsl: ['Draft', 'Pre-Production', 'Production', 'Post Production', 'Scheduled'],
+  other: ['Draft', 'Pre-Production', 'Production', 'Post Production', 'Scheduled'],
 };
 export const STATUS_OPTIONS: Record<ContentItemType, string[]> = {
   lf: ['not started', 'In Progress', 'To Review', 'Complete', 'Archive'],
-  lts: ['In Progress', 'To Review', 'Complete', 'Archive'],
-  sf: ['In Progress', 'To Review', 'Complete', 'Archive'],
-  ad: ['In Progress', 'To Review', 'Complete', 'Archive'],
-  vsl: ['In Progress', 'To Review', 'Complete', 'Archive'],
+  lts: ['not started', 'In Progress', 'To Review', 'Complete', 'Archive'],
+  sf: ['not started', 'In Progress', 'To Review', 'Complete', 'Archive'],
+  ad: ['not started', 'In Progress', 'To Review', 'Complete', 'Archive'],
+  vsl: ['not started', 'In Progress', 'To Review', 'Complete', 'Archive'],
+  other: ['not started', 'In Progress', 'To Review', 'Complete', 'Archive'],
 };
 // Default Stage/Status for a freshly created item of each type.
 export const DEFAULT_STAGE: Record<ContentItemType, string> = {
-  lf: 'Draft', lts: 'Draft Clips', sf: 'Draft', ad: 'Draft', vsl: 'Draft',
+  lf: 'Draft', lts: 'Draft Clips', sf: 'Draft', ad: 'Draft', vsl: 'Draft', other: 'Draft',
 };
 export const DEFAULT_STATUS: Record<ContentItemType, string> = {
-  lf: 'not started', lts: 'In Progress', sf: 'In Progress', ad: 'In Progress', vsl: 'In Progress',
+  lf: 'not started', lts: 'In Progress', sf: 'In Progress', ad: 'In Progress', vsl: 'In Progress', other: 'In Progress',
 };
 
 // One entry per platform this item is actually scheduled on through the real
@@ -538,6 +540,9 @@ export interface ContentItem {
   post_time: string | null; // "HH:MM:SS" wall-clock, Asia/Singapore -- see migration 0038
   raw_footage: string | null; // LF = Drive project-folder link, LTS = the actual footage file link (per-type convention)
   posted_footage: string | null;
+  finished_video: string | null; // the edited video; raw_footage stays raw (migration 0046)
+  agent_note: string | null; // one short line on what the agent is doing, or "Edited by you"
+  source_item_id: string | null; // LTS only: the long video it was cut from
   reference_video: string | null;
   asset_link: string | null; // LF-specific, always null on the other 4 types
   platforms: string[];

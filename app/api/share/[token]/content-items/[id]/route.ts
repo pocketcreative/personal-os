@@ -33,7 +33,9 @@ function notFound() {
   return NextResponse.json({ error: 'not found' }, { status: 404, headers: PUBLIC_HEADERS });
 }
 
-const PATCHABLE = new Set(['body_md', 'stage', 'status']);
+// Script text only. Moving a card can start an edit or a post, so that stays
+// with Brendan (his call, 22 Dec 2026).
+const PATCHABLE = new Set(['body_md']);
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ token: string; id: string }> }) {
   const { token, id } = await params;

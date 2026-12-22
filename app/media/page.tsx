@@ -1,10 +1,5 @@
-import { redirect } from 'next/navigation';
+import ContentDirector from '@/components/media/ContentDirector';
 
-// /media itself has no content of its own any more -- Calendar was the only
-// thing rendered here and it's no longer a standalone tab (corrected
-// 2026-09-30: it's a persistent section below whichever board tab is active,
-// see ContentBoard.tsx). Send anyone landing on the bare /media URL (e.g.
-// TopRail's nav link) to the first real board tab.
-export default function MediaPage() {
-  redirect('/media/lf');
+export default async function MediaPage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
+  return <ContentDirector initial={(await searchParams).f} />;
 }

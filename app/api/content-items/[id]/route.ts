@@ -9,6 +9,7 @@ export const maxDuration = 60; // scheduling copies the video from Drive to Zern
 
 const PATCHABLE = new Set([
   'name', 'stage', 'status', 'post_date', 'post_time', 'raw_footage', 'posted_footage', 'reference_video',
+  'finished_video', 'agent_note', 'source_item_id',
   'asset_link', 'platforms', 'caption', 'body_md', 'sort_order',
 ]);
 
@@ -57,7 +58,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       caption: 'caption' in patch ? (patch.caption as string | null) : current.caption,
       name: (patch.name as string | undefined) ?? current.name,
     };
-    patch.zernio_post_ids = await syncZernioForPatch(current as ContentItem, next);
+    try {
+      patch.zernio_post_ids = await syncZernioForPatch(current as ContentItem, next);
+    } catch (e) {
+      // Nothing is saved, so the card still shows what is really booked.
+      return NextResponse.json({ error: `The booked post could not be changed: ${(e as Error).message}` }, { status: 502 });
+    }
   }
 
   patch.updated_at = new Date().toISOString();
@@ -73,7 +79,11 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const { data: current } = await db.from('content_items').select('*').eq('id', id).eq('user_id', USER_ID).maybeSingle();
   if (current) {
     const live = (current.zernio_post_ids ?? []).filter((r: { status: string }) => r.status === 'scheduled');
-    if (live.length > 0) await cancelZernioPosts(live); // best-effort: don't block the delete on Zernio
+    try {
+      await cancelZernioPosts(live);
+    } catch (e) {
+      return NextResponse.json({ error: `Not deleted, its booked post could not be cancelled: ${(e as Error).message}` }, { status: 502 });
+    }
   }
   const { error } = await db.from('content_items').delete().eq('id', id).eq('user_id', USER_ID);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

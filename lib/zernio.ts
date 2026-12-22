@@ -170,33 +170,32 @@ export async function rescheduleZernioPosts(
   newScheduledForISO: string,
   newContent?: string,
 ): Promise<ZernioPostRef[]> {
-  if (!apiKey()) return refs;
   const updated: ZernioPostRef[] = [];
   for (const ref of refs) {
     if (ref.status !== 'scheduled' || !ref.post_id) { updated.push(ref); continue; }
-    try {
-      await zernioFetch(`/posts/${ref.post_id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          scheduledFor: newScheduledForISO, isDraft: false,
-          ...(newContent ? { content: newContent } : {}),
-        }),
-      });
-      updated.push({ ...ref, scheduled_for: newScheduledForISO });
-    } catch (e) {
-      updated.push({ ...ref, status: 'failed', error: (e as Error).message });
-    }
+    // A failure throws, so the card keeps its old date: the post is still booked for then.
+    await zernioFetch(`/posts/${ref.post_id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        scheduledFor: newScheduledForISO, isDraft: false,
+        ...(newContent ? { content: newContent } : {}),
+      }),
+    });
+    updated.push({ ...ref, scheduled_for: newScheduledForISO });
   }
   return updated;
 }
 
 // Real DELETE /v1/posts/{postId} -- cancels a Zernio-scheduled post (e.g. the
-// item is deleted, or moved off a Post Date entirely).
+// item is deleted, or moved off a Post Date entirely). Throws if one can't be
+// cancelled: the card must never say "off the calendar" while the post is
+// still going out. Already gone (404) counts as cancelled.
 export async function cancelZernioPosts(refs: ZernioPostRef[]): Promise<void> {
-  if (!apiKey()) return;
   for (const ref of refs) {
     if (ref.status !== 'scheduled' || !ref.post_id) continue;
-    try { await zernioFetch(`/posts/${ref.post_id}`, { method: 'DELETE' }); } catch { /* best-effort */ }
+    try { await zernioFetch(`/posts/${ref.post_id}`, { method: 'DELETE' }); } catch (e) {
+      if (!/ -> 404:/.test((e as Error).message)) throw e;
+    }
   }
 }
 

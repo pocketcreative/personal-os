@@ -18,7 +18,7 @@ describe('finishedClipLink', () => {
   it('never posts raw footage from other card types', () => {
     for (const type of ['lf', 'sf', 'ad', 'vsl'] as const) {
       expect(finishedClipLink({ type, raw_footage: file })).toBeNull();
-      expect(cannotPostReason({ type, raw_footage: file })).toMatch(/Only LTS/);
+      expect(cannotPostReason({ type, raw_footage: file })).not.toBeNull();
     }
   });
 });

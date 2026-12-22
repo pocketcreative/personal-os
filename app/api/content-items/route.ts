@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { numberedName } from '@/lib/director';
 import { serviceClient, USER_ID } from '@/lib/supabase';
-import { CONTENT_ITEM_TYPES, DEFAULT_STAGE, DEFAULT_STATUS, STAGE_OPTIONS, type ContentItemType } from '@/lib/types';
+import { CONTENT_ITEM_TYPES, DEFAULT_STAGE, DEFAULT_STATUS, STAGE_OPTIONS, STATUS_OPTIONS, type ContentItemType } from '@/lib/types';
 
 // Every real content_items column except body_md -- confirmed against
 // migrations 0034/0035/0036/0038, not guessed. body_md is the one field
@@ -8,7 +9,7 @@ import { CONTENT_ITEM_TYPES, DEFAULT_STAGE, DEFAULT_STATUS, STAGE_OPTIONS, type 
 // to 16,007 on a single item) and the one field CalendarView's unscoped
 // cross-type fetch never reads, so ?summary=1 drops it from the select
 // entirely rather than fetching and discarding it.
-const SUMMARY_COLUMNS = 'id,user_id,type,name,stage,status,post_date,post_time,raw_footage,posted_footage,reference_video,asset_link,platforms,caption,zernio_post_ids,sort_order,notion_page_id,created_at,updated_at';
+const SUMMARY_COLUMNS = 'id,user_id,type,name,stage,status,post_date,post_time,raw_footage,posted_footage,finished_video,agent_note,source_item_id,reference_video,asset_link,platforms,caption,zernio_post_ids,sort_order,notion_page_id,created_at,updated_at';
 
 // GET /api/content-items -- optional ?type=lf filters to one board; omitted
 // returns every type together, which is exactly what the unified calendar
@@ -83,16 +84,28 @@ export async function POST(req: NextRequest) {
     bodyMd = tpl?.template_md ?? '';
   }
 
+  // The next free number, given here so two open screens never pick the same one.
+  // "Make shorts" cards wait without a number: clips get theirs once they exist.
+  let name = body.name.trim();
+  if (body.unnumbered !== true) {
+    const { data: names, error: namesErr } = await db.from('content_items').select('name').eq('user_id', USER_ID).eq('type', type);
+    if (namesErr) return NextResponse.json({ error: namesErr.message }, { status: 500 });
+    name = numberedName(type, name, (names ?? []).map((n) => n.name as string));
+  }
+
   const { data, error } = await db.from('content_items').insert({
     user_id: USER_ID,
     type,
-    name: body.name.trim(),
+    name,
     stage,
-    status: DEFAULT_STATUS[type],
+    status: STATUS_OPTIONS[type].includes(body.status) ? body.status : DEFAULT_STATUS[type],
     post_date: body.post_date ?? null,
     post_time: body.post_time ?? null,
     raw_footage: body.raw_footage ?? null,
     posted_footage: body.posted_footage ?? null,
+    finished_video: body.finished_video ?? null,
+    agent_note: body.agent_note ?? null,
+    source_item_id: type === 'lts' ? (body.source_item_id ?? null) : null,
     reference_video: body.reference_video ?? null,
     asset_link: type === 'lf' ? (body.asset_link ?? null) : null,
     platforms: body.platforms ?? [],

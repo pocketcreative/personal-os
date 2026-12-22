@@ -198,8 +198,6 @@ export default function CalendarView() {
     days.push({ date: d, inMonth: d.getMonth() === cursor.getMonth() });
   }
 
-  const undated = items.filter((it) => !it.post_date);
-
   async function handleDragEnd(event: DragEndEvent) {
     if (share) return;
     const date = event.over?.id as string | undefined;
@@ -305,19 +303,6 @@ export default function CalendarView() {
                 <div style={{ font: "500 12px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.35)', padding: '12px 2px 0' }}>Tap a day to see what&apos;s scheduled.</div>
               )}
             </div>
-
-            {undated.length > 0 && (
-              <div style={{ marginTop: 20 }}>
-                <div style={{ font: "700 11px 'Archivo', sans-serif", color: 'rgba(17,17,17,.5)', letterSpacing: '.03em', textTransform: 'uppercase', marginBottom: 8 }}>
-                  No Post Date ({undated.length})
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {undated.map((it) => (
-                    <div key={it.id} style={{ minWidth: 160 }}><DraggableItemPill item={it} conflict={false} readOnly={!!share} /></div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             <div style={{ marginTop: 24, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
               {(['lf', 'lts', 'sf', 'ad', 'vsl'] as const).map((t) => (
