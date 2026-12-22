@@ -1,9 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+let lastGoal: { id: string; title: string } | null = null;
+
 export default function GoalBanner() {
-  const [id, setId] = useState<string | null>(null);
-  const [title, setTitle] = useState('');
+  const [id, setId] = useState<string | null>(lastGoal?.id ?? null);
+  const [title, setTitle] = useState(lastGoal?.title ?? '');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -17,6 +20,8 @@ export default function GoalBanner() {
   useEffect(() => {
     if (editing) inputRef.current?.focus();
   }, [editing]);
+
+  useEffect(() => { if (id) lastGoal = { id, title }; }, [id, title]);
 
   const startEdit = () => {
     setDraft(title);

@@ -2,7 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import { serviceClient, USER_ID } from '@/lib/supabase';
 import { readTrigger } from '@/lib/skillFile';
 
-type ListRow = { content: string; [key: string]: unknown };
+type ListRow = { id: string; version: string; updated_at: string; [key: string]: unknown };
+
+// Everything except `content`, which is 1.7 MB across all skills.
+const LIST_COLUMNS = 'id,user_id,slug,version,version_date,sync_to_local,source,synced_hash,last_synced_at,status,created_at,updated_at,systems,audience,renamed_from,in_client_bundle';
+
+// The trigger line has to be read out of `content`. Every content write bumps
+// updated_at, so a warm server only re-reads skills that changed.
+const triggers = new Map<string, { stamp: string; trigger: string | null }>();
+const stampOf = (r: ListRow) => `${r.version}|${r.updated_at}`;
+
+async function loadTriggers(db: ReturnType<typeof serviceClient>, rows: ListRow[]) {
+  const need = rows.filter((r) => triggers.get(r.id)?.stamp !== stampOf(r));
+  if (need.length === 0) return null;
+  const { data, error } = await db.from('skills').select('id,version,updated_at,content').in('id', need.map((r) => r.id));
+  if (error) return error;
+  for (const r of data ?? []) triggers.set(r.id, { stamp: stampOf(r), trigger: readTrigger(r.content) });
+  return null;
+}
 
 // Active by default; ?status=archived to see archived rows. Skills are
 // created by the import script (scripts/import-skills.mjs, which writes
@@ -10,16 +27,9 @@ type ListRow = { content: string; [key: string]: unknown };
 // exists for completeness/testing, not because the UI has a "New Skill"
 // button in v1 (2.3.6).
 //
-// The select is '*' (not a named column list) so a missing `systems` column
-// (migration 0026 not applied yet) can't 500 this route; it's defaulted to []
-// below instead.
-//
 // GET returns the lightweight list shape (SkillListItem: no `content`).
-// `content` is still fetched from Supabase server-side (needed to extract
-// `trigger_description` via readTrigger), but is stripped before the
-// response leaves this route -- that's the actual fix, since the 1.26MB
-// payload was what shipped to the browser, not what Supabase returned to
-// the server. Detail fetches (GET /api/skills/[slug]) still return full
+// `content` is only read server-side, for skills that changed (loadTriggers).
+// Detail fetches (GET /api/skills/[slug]) still return full
 // content; only the list view was the problem.
 //
 // ?q= runs a server-side search (Fix 2) across slug + content so the
@@ -35,7 +45,7 @@ export async function GET(req: NextRequest) {
   const status = req.nextUrl.searchParams.get('status') ?? 'active';
   const q = req.nextUrl.searchParams.get('q')?.trim() ?? '';
 
-  const base = () => db.from('skills').select('*')
+  const base = () => db.from('skills').select(LIST_COLUMNS)
     .eq('user_id', USER_ID).eq('status', status);
 
   let rows: ListRow[];
@@ -56,7 +66,10 @@ export async function GET(req: NextRequest) {
     rows = (data ?? []) as ListRow[];
   }
 
-  const list = rows.map(({ content, ...rest }) => ({ ...rest, systems: rest.systems ?? [], renamed_from: rest.renamed_from ?? null, audience: rest.audience ?? 'internal', in_client_bundle: rest.in_client_bundle === true, trigger_description: readTrigger(content) }));
+  const triggerErr = await loadTriggers(db, rows);
+  if (triggerErr) return NextResponse.json({ error: triggerErr.message }, { status: 500 });
+
+  const list = rows.map((rest) => ({ ...rest, systems: rest.systems ?? [], renamed_from: rest.renamed_from ?? null, audience: rest.audience ?? 'internal', in_client_bundle: rest.in_client_bundle === true, trigger_description: triggers.get(rest.id)?.trigger ?? null }));
   return NextResponse.json(list, { headers: { 'cache-control': 'no-store' } });
 }
 

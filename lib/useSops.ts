@@ -2,8 +2,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Sop } from '@/lib/types';
 
-async function fetchSops(): Promise<{ sops: Sop[]; error: string | null }> {
-  const res = await fetch('/api/sops');
+export type SopListItem = Omit<Sop, 'content'>;
+
+// ?list=1 leaves out each SOP's full text, which the list never shows.
+async function fetchSops(): Promise<{ sops: SopListItem[]; error: string | null }> {
+  const res = await fetch('/api/sops?list=1');
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     return { sops: [], error: text || `Failed to load SOPs (${res.status})` };
@@ -11,15 +14,19 @@ async function fetchSops(): Promise<{ sops: Sop[]; error: string | null }> {
   return { sops: await res.json(), error: null };
 }
 
-interface SopsState { sops: Sop[]; loading: boolean; error: string | null; }
+interface SopsState { sops: SopListItem[]; loading: boolean; error: string | null; }
+
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+let lastSops: SopListItem[] | null = null;
 
 // Same load-on-mount / event-refresh pattern as useSkills.
 export function useSops() {
-  const [state, setState] = useState<SopsState>({ sops: [], loading: true, error: null });
+  const [state, setState] = useState<SopsState>({ sops: lastSops ?? [], loading: !lastSops, error: null });
   const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
     const result = await fetchSops();
+    if (!result.error) lastSops = result.sops;
     if (mountedRef.current) setState({ sops: result.sops, loading: false, error: result.error });
   }, []);
 

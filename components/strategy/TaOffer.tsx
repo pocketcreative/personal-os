@@ -1,10 +1,12 @@
 'use client';
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import StrategyDoc from './StrategyDoc';
-import { DOC_OPTIONS, slugForKey, type DocKey } from '@/lib/strategyDocs';
+import { DOC_OPTIONS, parseDocParam, slugForKey, type DocKey } from '@/lib/strategyDocs';
 
 // One page, three documents. The choice lives in the URL (?doc=) so a refresh keeps it.
-export default function TaOffer({ initialDoc }: { initialDoc: DocKey }) {
+export default function TaOffer() {
+  const initialDoc = parseDocParam(useSearchParams().get('doc') ?? undefined);
   const [doc, setDoc] = useState<DocKey>(initialDoc);
   const [dirty, setDirty] = useState(false);
 

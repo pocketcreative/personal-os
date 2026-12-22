@@ -2,9 +2,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { useSops, createSop } from '@/lib/useSops';
+import { useSops, createSop, type SopListItem } from '@/lib/useSops';
 import { useSkills } from '@/lib/useSkills';
-import { SOP_PROGRESS_COLORS, SOP_PROGRESS_LABELS, SOP_SYSTEMS, type Sop, type SopSystem } from '@/lib/types';
+import { SOP_PROGRESS_COLORS, SOP_PROGRESS_LABELS, SOP_SYSTEMS, type SopSystem } from '@/lib/types';
 import SkillsAreaNav from '@/components/skills/SkillsAreaNav';
 
 const chip: React.CSSProperties = {
@@ -13,7 +13,7 @@ const chip: React.CSSProperties = {
 };
 const chipGold: React.CSSProperties = { ...chip, color: '#9a7a2e', background: 'rgba(154,122,46,.10)' };
 
-function SopCard({ sop, skillSlug }: { sop: Sop; skillSlug: string | null }) {
+function SopCard({ sop, skillSlug }: { sop: SopListItem; skillSlug: string | null }) {
   return (
     <Link
       href={`/skills/sops/${sop.id}`}

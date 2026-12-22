@@ -30,13 +30,16 @@ interface RegistryState {
   error: string | null;
 }
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+let lastAgents: AgentWithCount[] | null = null;
+
 export function useAgentsRegistry() {
   // One combined state object + one setState call per load, not three
   // separate useState calls set in sequence — multiple sequential setState
   // calls inside an effect-invoked callback also trips the
   // react-hooks/set-state-in-effect analyzer (isolated repro), independent
   // of the try/catch issue above.
-  const [state, setState] = useState<RegistryState>({ agents: [], loading: true, error: null });
+  const [state, setState] = useState<RegistryState>({ agents: lastAgents ?? [], loading: !lastAgents, error: null });
   // Real guard against setting state after this hook's consumer has
   // unmounted mid-fetch (navigating away from /agents while load() is still
   // in flight) — not just a lint workaround, a genuinely correct async-effect
@@ -45,6 +48,7 @@ export function useAgentsRegistry() {
 
   const load = useCallback(async () => {
     const result = await fetchAgents();
+    if (!result.error) lastAgents = result.agents;
     if (mountedRef.current) setState({ agents: result.agents, loading: false, error: result.error });
   }, []);
 

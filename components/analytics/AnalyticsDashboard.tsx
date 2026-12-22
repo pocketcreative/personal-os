@@ -1,9 +1,10 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { compareByScore, formatScore, isOutlier, roundScore } from '@/lib/outlierScore';
 import {
   DEFAULT_FILTERS, SCORE_OPTIONS, WINDOW_OPTIONS, buildQuery, filterRows, isFiltered,
-  type Filters, type ScoreFilter, type Tab, type WindowFilter,
+  type Filters, type ScoreFilter, type Tab, type WindowFilter,  parseFilters, parseTab,
 } from '@/lib/outlierFilters';
 
 type RowStatus = 'scored' | 'too_new' | 'not_enough' | 'no_data' | 'unlisted';
@@ -286,7 +287,13 @@ function EmptyFilter({ noun }: { noun: 'videos' | 'posts' }) {
 
 const ytText = (v: YoutubeVideoRow) => `${v.title ?? ''} ${v.name ?? ''}`;
 
-export default function AnalyticsDashboard({ initialTab = 'youtube', initialFilters = DEFAULT_FILTERS }: { initialTab?: Tab; initialFilters?: Filters }) {
+const YT_CACHE = 'pos-analytics-yt-v1';
+const IG_CACHE = 'pos-analytics-ig-v1';
+
+export default function AnalyticsDashboard() {
+  const sp = useSearchParams();
+  const initialTab = parseTab(sp.get('tab'));
+  const initialFilters = parseFilters({ score: sp.get('score'), window: sp.get('window'), q: sp.get('q') });
   const [tab, setTabState] = useState<Tab>(initialTab);
   // Filters are kept per tab. The URL carries the active tab's filters.
   const [filtersByTab, setFiltersByTab] = useState<Record<Tab, Filters>>({
@@ -316,27 +323,41 @@ export default function AnalyticsDashboard({ initialTab = 'youtube', initialFilt
   const [igLoading, setIgLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/analytics/youtube')
-      .then((r) => r.json())
-      .then((d) => {
+    // Show the last numbers this browser loaded, then refresh (same as /data).
+    const showYt = (d: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
         setYtVideos(d.videos ?? []);
         setYtError(d.error ?? null);
         setYtBaselines(d.baselines ?? null);
         setYtScoresOff(d.scoresOffReason ?? null);
-      })
-      .catch((e) => setYtError(String(e)))
-      .finally(() => setYtLoading(false));
-
-    fetch('/api/analytics/instagram')
-      .then((r) => r.json())
-      .then((d) => {
+        setYtLoading(false);
+    };
+    const showIg = (d: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
         setIgPosts(d.posts ?? []);
         setIgFollowers(d.followersCount ?? null);
         setIgTotalPosts(d.totalPosts ?? null);
         setIgHistory(d.followerHistory ?? []);
         setIgBaselines(d.baselines ?? null);
         setIgError(d.error ?? null);
-      })
+        setIgLoading(false);
+    };
+    try {
+      const yt = localStorage.getItem(YT_CACHE), ig = localStorage.getItem(IG_CACHE);
+      if (yt) showYt(JSON.parse(yt));
+      if (ig) showIg(JSON.parse(ig));
+    } catch { /* no saved copy, show the loading state */ }
+    const keep = (key: string, d: { error?: string | null }) => {
+      try { if (!d.error) localStorage.setItem(key, JSON.stringify(d)); } catch { /* storage full or blocked */ }
+    };
+
+    fetch('/api/analytics/youtube')
+      .then((r) => r.json())
+      .then((d) => { showYt(d); keep(YT_CACHE, d); })
+      .catch((e) => setYtError(String(e)))
+      .finally(() => setYtLoading(false));
+
+    fetch('/api/analytics/instagram')
+      .then((r) => r.json())
+      .then((d) => { showIg(d); keep(IG_CACHE, d); })
       .catch((e) => setIgError(String(e)))
       .finally(() => setIgLoading(false));
   }, []);

@@ -53,15 +53,19 @@ function Row({ sheet, onRemoved }: { sheet: SheetRow; onRemoved: () => void }) {
   );
 }
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+let lastSheets: SheetRow[] | null = null;
+
 export default function PositioningTable() {
-  const [sheets, setSheets] = useState<SheetRow[] | null>(null);
+  const [sheets, setSheets] = useState<SheetRow[] | null>(lastSheets);
   const [error, setError] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/positioning-sheets', { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
-      setSheets(await res.json());
+      lastSheets = await res.json() as SheetRow[];
+      setSheets(lastSheets);
       setError(false);
     } catch { setError(true); }
   }, []);

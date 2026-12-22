@@ -9,7 +9,10 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get('warm') === '1') return NextResponse.json({ ok: true });
   const db = serviceClient();
   const status = req.nextUrl.searchParams.get('status') ?? 'active';
-  const { data, error } = await db.from('sops').select('*')
+  // ?list=1 (the SOPs page) skips `content`; other callers still get full rows.
+  const { data, error } = await (req.nextUrl.searchParams.get('list') === '1'
+    ? db.from('sops').select('id,user_id,title,version,version_date,systems,skill_id,status,progress,created_at,updated_at')
+    : db.from('sops').select('*'))
     .eq('user_id', USER_ID).eq('status', status).order('title', { ascending: true });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data, { headers: { 'cache-control': 'no-store' } });

@@ -11,11 +11,14 @@ async function apiError(res: Response, fallback: string): Promise<LinksApiError>
   return new LinksApiError(body?.error || `${fallback} (${res.status})`, res.status);
 }
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+const lastLinks = new Map<string, LinkItem[]>();
+
 interface LinksState { links: LinkItem[]; loading: boolean; error: string | null; }
 
 // Same load-on-mount / event-refresh pattern as useBoards/useSops.
 export function useLinks(status: 'active' | 'archived' = 'active') {
-  const [state, setState] = useState<LinksState>({ links: [], loading: true, error: null });
+  const [state, setState] = useState<LinksState>(() => ({ links: lastLinks.get(status) ?? [], loading: !lastLinks.has(status), error: null }));
   const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
@@ -24,6 +27,7 @@ export function useLinks(status: 'active' | 'archived' = 'active') {
       const res = await fetch(`/api/links?status=${status}`);
       if (!res.ok) throw await apiError(res, 'Failed to load links');
       next = { links: await res.json(), loading: false, error: null };
+      lastLinks.set(status, next.links);
     } catch (e) {
       next = { links: [], loading: false, error: (e as Error).message };
     }

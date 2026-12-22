@@ -23,6 +23,9 @@ type Edit =
   | { note: string }
   | { submit: boolean };
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+const lastDays = new Map<string, ScorecardDay>();
+
 export function useScorecardDay(date: string | null) {
   const [day, setDay] = useState<ScorecardDay | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +46,8 @@ export function useScorecardDay(date: string | null) {
   useEffect(() => {
     if (!date) return;
     let cancelled = false;
-    fetch(`/api/scorecard/day/${date}`)
+    // Ticks made on the remembered copy wait behind this first load.
+    queue.current = fetch(`/api/scorecard/day/${date}`)
       .then(async (res) => {
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
         return res.json() as Promise<ScorecardDay>;
@@ -52,6 +56,8 @@ export function useScorecardDay(date: string | null) {
       .catch((e: Error) => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
   }, [date]);
+
+  useEffect(() => { if (day) lastDays.set(day.date, day); }, [day]);
 
   const edit = useCallback((patch: Edit) => {
     if (!date) return;
@@ -101,5 +107,5 @@ export function useScorecardDay(date: string | null) {
     }
   }, [date, load]);
 
-  return { changeHabit, day: day && day.date === date ? day : null, error, edit };
+  return { changeHabit, day: day && day.date === date ? day : (date && lastDays.get(date)) || null, error, edit };
 }

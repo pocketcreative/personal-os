@@ -40,8 +40,14 @@ async function sendBackApi(id: string, reason: string): Promise<Task | null> {
   return res.json();
 }
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+let lastTasks: Task[] | null = null;
+
 export function useTaskDashboard() {
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasks, setTasks] = useState<Task[]>(lastTasks ?? []);
+  // A task only opens for editing once the fresh list is in, so an old
+  // description can never be saved over a newer one.
+  const [fresh, setFresh] = useState(false);
   // Kanban board filters (Part 1 spec, 2026-09-24): Agent (multi-select over
   // whatever's actually in agent_tags — not a closed enum), Type, Urgency.
   const [agentFilters, setAgentFilters] = useState<string[]>([]);
@@ -57,7 +63,10 @@ export function useTaskDashboard() {
     if (!dirtyRef.current) setTasks(withoutPendingRemovals);
     else setTasks((cur) =>
       withoutPendingRemovals.map((d) => cur.find((c) => c.id === d.id && c.updated_at > d.updated_at) ?? d));
+    setFresh(true);
   }, []);
+
+  useEffect(() => { if (fresh) lastTasks = tasks; }, [fresh, tasks]);
 
   useEffect(() => {
     load();
@@ -108,7 +117,7 @@ export function useTaskDashboard() {
     toggleTypeFilter: (v: Task['task_type']) => setTypeFilters((f) => toggleFilter(f, v)),
     toggleUrgencyFilter: (v: Task['urgency']) => setUrgencyFilters((f) => toggleFilter(f, v)),
     activeTaskId, setActiveTaskId,
-    activeTask: tasks.find((t) => t.id === activeTaskId) ?? null,
+    activeTask: fresh ? tasks.find((t) => t.id === activeTaskId) ?? null : null,
     addTask,
     updateCategory: (id: string, category: Task['category']) => applyPatch(id, { category }),
     updateStatus: (id: string, status: Task['status']) => applyPatch(id, { status }),

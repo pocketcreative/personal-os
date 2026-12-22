@@ -18,23 +18,31 @@ async function fetchDoc(slug: string): Promise<DocPayload> {
   return res.json();
 }
 
-interface DocState { doc: StrategyDocData | null; versions: StrategyVersionRef[]; loading: boolean; error: string | null }
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+// `fresh` turns true once the server copy is in; editing waits for it.
+const lastDocs = new Map<string, DocPayload>();
+
+interface DocState { fresh: boolean; doc: StrategyDocData | null; versions: StrategyVersionRef[]; loading: boolean; error: string | null }
 
 // Same load-on-mount pattern as useSops.
 export function useStrategyDoc(slug: string) {
-  const [state, setState] = useState<DocState>({ doc: null, versions: [], loading: true, error: null });
+  const [state, setState] = useState<DocState>(() => {
+    const last = lastDocs.get(slug);
+    return { fresh: false, doc: last?.doc ?? null, versions: last?.versions ?? [], loading: !last, error: null };
+  });
 
   const load = useCallback(async () => {
     try {
       const data = await fetchDoc(slug);
-      setState({ doc: data.doc, versions: data.versions, loading: false, error: null });
+      lastDocs.set(slug, data);
+      setState({ fresh: true, doc: data.doc, versions: data.versions, loading: false, error: null });
     } catch (e) {
       setState((s) => ({ ...s, loading: false, error: (e as Error).message }));
     }
   }, [slug]);
 
   useEffect(() => { load(); }, [load]);
-  const { doc, versions, loading, error } = state;
+  const { fresh, doc, versions, loading, error } = state;
 
   // Saves new text, then re-reads the doc and version list. Throws with a readable message.
   const save = useCallback(async (content: string) => {
@@ -53,5 +61,5 @@ export function useStrategyDoc(slug: string) {
     return res.json();
   }, [slug]);
 
-  return { doc, versions, loading, error, save, fetchVersion };
+  return { fresh, doc, versions, loading, error, save, fetchVersion };
 }

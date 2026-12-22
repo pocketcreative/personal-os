@@ -14,12 +14,15 @@ async function apiError(res: Response, fallback: string): Promise<BoardsApiError
   return new BoardsApiError(body?.error || `${fallback} (${res.status})`, res.status, body?.code === 'boards_table_missing');
 }
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+const lastBoards = new Map<string, Board[]>();
+
 interface BoardsState { boards: Board[]; loading: boolean; error: string | null; missingTable: boolean; }
 
 // Same load-on-mount / event-refresh pattern as useSops. `status` picks the
 // active or archived list.
 export function useBoards(status: 'active' | 'archived') {
-  const [state, setState] = useState<BoardsState>({ boards: [], loading: true, error: null, missingTable: false });
+  const [state, setState] = useState<BoardsState>(() => ({ boards: lastBoards.get(status) ?? [], loading: !lastBoards.has(status), error: null, missingTable: false }));
   const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
@@ -28,6 +31,7 @@ export function useBoards(status: 'active' | 'archived') {
       const res = await fetch(`/api/boards?status=${status}`);
       if (!res.ok) throw await apiError(res, 'Failed to load boards');
       next = { boards: await res.json(), loading: false, error: null, missingTable: false };
+      lastBoards.set(status, next.boards);
     } catch (e) {
       next = { boards: [], loading: false, error: (e as Error).message, missingTable: e instanceof BoardsApiError && e.missingTable };
     }

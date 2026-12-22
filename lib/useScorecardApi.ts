@@ -23,8 +23,12 @@ async function json<T>(res: Response): Promise<T> {
   return res.json();
 }
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+let lastHabits: HabitsData | null = null;
+let lastStats: Stats | null = null;
+
 export function useHabits() {
-  const [data, setData] = useState<HabitsData | null>(null);
+  const [data, setData] = useState<HabitsData | null>(lastHabits);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +38,8 @@ export function useHabits() {
       .catch((e: Error) => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => { if (data) lastHabits = data; }, [data]);
 
   const send = useCallback(async (method: 'POST' | 'PATCH', body: unknown) => {
     try {
@@ -51,12 +57,12 @@ export function useHabits() {
 }
 
 export function useStats() {
-  const [stats, setStats] = useState<Stats | null>(null);
+  const [stats, setStats] = useState<Stats | null>(lastStats);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     fetch('/api/scorecard/stats').then((r) => json<Stats>(r))
-      .then((d) => { if (!cancelled) setStats(d); })
+      .then((d) => { lastStats = d; if (!cancelled) setStats(d); })
       .catch((e: Error) => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
   }, []);

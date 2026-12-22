@@ -199,8 +199,11 @@ function StageCard({ stage, index, prev, next, onChanged, searching }: {
   );
 }
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+let lastStages: SystemStage[] | null = null;
+
 export default function SystemsMap() {
-  const [stages, setStages] = useState<SystemStage[] | null>(null);
+  const [stages, setStages] = useState<SystemStage[] | null>(lastStages);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [addingStage, setAddingStage] = useState(false);
@@ -212,6 +215,8 @@ export default function SystemsMap() {
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional, same load-effect pattern as lib/useReflections.ts
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => { if (stages) lastStages = stages; }, [stages]);
 
   const mutate = useCallback<Mutate>((fn) => setStages((cur) => (cur ? fn(cur) : cur)), []);
   const shown = useMemo(() => filterStages(stages ?? [], q), [stages, q]);

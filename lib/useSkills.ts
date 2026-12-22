@@ -25,16 +25,20 @@ export async function searchSkills(q: string): Promise<SkillListItem[]> {
 
 interface SkillsState { skills: SkillListItem[]; loading: boolean; error: string | null; }
 
+// The last copy seen in this tab. Shown straight away on return, then refreshed.
+let lastSkills: SkillListItem[] | null = null;
+
 // Same load-on-mount / event-refresh pattern as useAgentsRegistry. Fetches
 // the lightweight list once (no `content` -- see SkillListItem) and /skills
 // filters it client-side by `source` via the filter chip row, rather than
 // two separate pages/API calls.
 export function useSkills() {
-  const [state, setState] = useState<SkillsState>({ skills: [], loading: true, error: null });
+  const [state, setState] = useState<SkillsState>({ skills: lastSkills ?? [], loading: !lastSkills, error: null });
   const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
     const result = await fetchSkills();
+    if (!result.error) lastSkills = result.skills;
     if (mountedRef.current) setState({ skills: result.skills, loading: false, error: result.error });
   }, []);
 

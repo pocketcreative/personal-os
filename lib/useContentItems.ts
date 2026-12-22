@@ -111,11 +111,21 @@ export function useContentItems(type?: ContentItemType, opts?: { summary?: boole
   const start = opts?.instant && isFullList ? lastFullList : null;
   const [items, setItems] = useState<ContentItem[]>(start ?? []);
   const [loading, setLoading] = useState(!start);
-  const dirtyRef = useRef(false);
+  // Cards changed here since the page opened: a refresh keeps these and updates the rest.
+  const touchedRef = useRef<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     const data = share ? await fetchSharedItems(share.token, type) : await fetchItems(type, summary);
-    if (!dirtyRef.current) setItems(data);
+    const touched = touchedRef.current;
+    setItems((cur) => {
+      if (touched.size === 0) return data;
+      const mine = new Map(cur.filter((c) => touched.has(c.id)).map((c) => [c.id, c]));
+      const inData = new Set(data.map((d) => d.id));
+      return [
+        ...[...mine.values()].filter((c) => !inData.has(c.id)),
+        ...data.filter((d) => !touched.has(d.id) || mine.has(d.id)).map((d) => mine.get(d.id) ?? d),
+      ];
+    });
     setLoading(false);
   }, [type, summary, share]);
 
@@ -131,14 +141,13 @@ export function useContentItems(type?: ContentItemType, opts?: { summary?: boole
   // edits what's already there (see app/api/share/[token]/content-items/[id]).
   const addItem = useCallback(async (itemType: ContentItemType, name: string, extra?: NewItem) => {
     if (share) return null;
-    dirtyRef.current = true;
     const created = await createItem(itemType, name, extra);
-    if (created) setItems((cur) => [created, ...cur]);
+    if (created) { touchedRef.current.add(created.id); setItems((cur) => [created, ...cur]); }
     return created;
   }, [share]);
 
   const updateItem = useCallback(async (id: string, patch: Partial<ContentItem>): Promise<ContentItem | null> => {
-    dirtyRef.current = true;
+    touchedRef.current.add(id);
     setItems((cur) => cur.map((it) => (it.id === id ? { ...it, ...patch } : it)));
     // The share-scoped PATCH only ever returns the few fields it actually
     // saved (see app/api/share/[token]/content-items/[id]'s .select(...)),
@@ -146,17 +155,17 @@ export function useContentItems(type?: ContentItemType, opts?: { summary?: boole
     // item (above, and in ItemDetail.tsx), never trust it as a complete one.
     const saved = share ? await patchSharedItem(share.token, id, patch) : await patchItem(id, patch);
     if (saved) setItems((cur) => cur.map((it) => (it.id === id ? { ...it, ...saved } : it)));
-    else if (!share) load();
+    else if (!share) { touchedRef.current.delete(id); load(); }
     return saved as ContentItem | null;
   }, [load, share]);
 
   // No share-scoped route deletes a content item either.
   const deleteItem = useCallback(async (id: string) => {
     if (share) return false;
-    dirtyRef.current = true;
+    touchedRef.current.add(id);
     setItems((cur) => cur.filter((it) => it.id !== id));
     const ok = await deleteItemApi(id);
-    if (!ok) load();
+    if (!ok) { touchedRef.current.delete(id); load(); }
     return ok;
   }, [load, share]);
 

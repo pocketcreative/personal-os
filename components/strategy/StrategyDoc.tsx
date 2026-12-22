@@ -31,7 +31,7 @@ function SectionList({ sections, onPick }: { sections: { level: 2 | 3; text: str
 }
 
 export default function StrategyDoc({ slug, onDirtyChange }: { slug: string; onDirtyChange?: (dirty: boolean) => void }) {
-  const { doc, versions, loading, error, save, fetchVersion } = useStrategyDoc(slug);
+  const { fresh, doc, versions, loading, error, save, fetchVersion } = useStrategyDoc(slug);
   const [mode, setMode] = useState<'read' | 'edit'>('read');
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -156,7 +156,7 @@ export default function StrategyDoc({ slug, onDirtyChange }: { slug: string; onD
               <button type="button" className="strategy-btn strategy-btn-secondary" onClick={() => { setShowVersions((v) => !v); setPreview(null); }} aria-expanded={showVersions}>
                 Older versions{versions.length > 0 ? ` (${versions.length})` : ''}
               </button>
-              <button type="button" className="strategy-btn strategy-btn-primary" onClick={startEdit}>Edit</button>
+              <button type="button" className="strategy-btn strategy-btn-primary" onClick={startEdit} disabled={!fresh}>Edit</button>
             </>
           ) : (
             <>
