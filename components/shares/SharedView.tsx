@@ -13,7 +13,7 @@ const ExcalidrawViewer = dynamic(() => import('@/components/boards/ExcalidrawVie
 
 type Shared =
   | { type: 'sop'; title: string; version: string; version_date: string; content: string }
-  | { type: 'skill'; title: string; version: string; version_date: string; content: string }
+  | { type: 'skill'; title: string; version: string; version_date: string; content: string; download?: string }
   | { type: 'board'; title: string; scene: { files: Record<string, unknown> } }
   | { type: 'cms'; title: string; items: SharedCmsItem[] }
   | { type: 'skill_bundle'; title: string; updated: string; skills: SharedBundleSkill[] };
@@ -22,8 +22,10 @@ type Shared =
 // downloaded filenames and mobile-download behaviour stay consistent
 // app-wide. The public page already has `content` client side (it's what's
 // rendered), so no fetch is needed.
-function downloadShared(item: { title: string; version: string; content: string }) {
-  downloadTextFile(`${item.title}-v${item.version}.md`, item.content);
+// Skills download with their frontmatter (`download`), so the file uploads
+// to claude.ai; the page itself still shows `content`.
+function downloadShared(item: { title: string; version: string; content: string; download?: string }) {
+  downloadTextFile(`${item.title}-v${item.version}.md`, item.download ?? item.content);
 }
 
 // The public page for a share link: one item, read only, no app chrome.

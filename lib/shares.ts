@@ -200,12 +200,19 @@ export function toSharedBoard(board: { title: string; scene: unknown }) {
 // (slug as the title, the content without its YAML frontmatter), passed
 // through the same client filter as SOPs.
 export function toSharedSkill(skill: { slug: string; version: string; version_date: string; content: string }) {
+  const raw = skill.content ?? '';
+  const content = filterForAudience(stripFrontmatter(raw), 'client');
+  // The page shows the skill without its frontmatter, but the downloaded
+  // file needs it back: claude.ai only accepts a skill file that starts
+  // with the --- name/description block.
+  const frontmatter = raw.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/)?.[0] ?? '';
   return {
     type: 'skill' as const,
     title: skill.slug,
     version: skill.version,
     version_date: skill.version_date,
-    content: filterForAudience(stripFrontmatter(skill.content ?? ''), 'client'),
+    content,
+    download: frontmatter ? `${frontmatter.trimEnd()}\n\n${content}` : content,
   };
 }
 

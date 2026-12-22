@@ -111,7 +111,7 @@ describe('toSharedSkill', () => {
   };
   it('returns only the client version and the five public fields', () => {
     const out = toSharedSkill(row);
-    expect(Object.keys(out).sort()).toEqual(['content', 'title', 'type', 'version', 'version_date']);
+    expect(Object.keys(out).sort()).toEqual(['content', 'download', 'title', 'type', 'version', 'version_date']);
     expect(out.type).toBe('skill');
     expect(out.title).toBe('humanizer');
     expect(out.content).not.toContain('Secret tuning notes');
@@ -122,6 +122,12 @@ describe('toSharedSkill', () => {
   it('drops the YAML frontmatter like the read view does', () => {
     expect(toSharedSkill(row).content).not.toContain('description:');
     expect(toSharedSkill(row).content.startsWith('## Steps')).toBe(true);
+  });
+  it('keeps the frontmatter in the download so claude.ai accepts the file', () => {
+    const dl = toSharedSkill(row).download;
+    expect(dl.startsWith('---\nname: humanizer\ndescription: strips AI tells\n---\n')).toBe(true);
+    expect(dl).toContain('Read it aloud');
+    expect(dl).not.toContain('Secret tuning notes');
   });
 });
 
