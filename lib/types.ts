@@ -540,7 +540,7 @@ export interface ContentItem {
   post_time: string | null; // "HH:MM:SS" wall-clock, Asia/Singapore -- see migration 0038
   raw_footage: string | null; // LF = Drive project-folder link, LTS = the actual footage file link (per-type convention)
   posted_footage: string | null;
-  finished_video: string | null; // the edited video; raw_footage stays raw (migration 0046)
+  finished_video: string | null; // the edited video; raw_footage stays raw (migration 0047)
   agent_note: string | null; // one short line on what the agent is doing, or "Edited by you"
   source_item_id: string | null; // LTS only: the long video it was cut from
   reference_video: string | null;
