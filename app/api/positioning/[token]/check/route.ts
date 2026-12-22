@@ -8,7 +8,7 @@ import { corsHeaders, isSheetToken } from '@/lib/positioning';
 // costs money, so it needs a real sheet and is capped per hour, per sheet and in
 // total. Unlike the share limit, no counter means no check.
 const PER_SHEET = 40;
-const IN_TOTAL = 300;
+const IN_TOTAL = 100;
 
 type Ctx = { params: Promise<{ token: string }> };
 

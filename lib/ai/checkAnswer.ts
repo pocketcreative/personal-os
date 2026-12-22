@@ -57,8 +57,10 @@ First mark what the answer already has. Read all the lines together and be gener
 - number_or_time: piece 2 is there. Any count, clock time, age or how often counts.
 - why: piece 3 is there. Any feeling, fear or relationship counts.
 Then ask one question for one piece that is still false. If there is a shallow line, ask about that line first.
-- Under 15 words. One question, not two joined with "and" or "or".
-- Plain words a 10 year old understands. Call the client "they", never "you".
+- Under 15 words. Ask one thing only. No second question after "and" or "or", and no "like..." at the end.
+- Plain words a 10 year old understands, in correct English. Call the client "they", never "you" or "this person". Write "they are" and "they do", never "is they" or "does they".
+- It must sound like a friend asking, and be something the business owner could know about their client.
+- Read it once more before you answer. If it sounds odd or has a mistake, rewrite it.
 - Build on their exact words. Ask about a real moment, not "how does that make them feel".
 - Never suggest the answer or list examples. No em dashes.
 - Never repeat or reword a question in <asked>. If they skipped it, ask for a different piece.
@@ -76,7 +78,7 @@ export async function checkAnswer(field: CheckField, answer: string, asked: stri
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'claude-haiku-5-5',
+        model: 'claude-sonnet-5-5',
         max_tokens: 2000,
         system: system(field),
         output_config: {
