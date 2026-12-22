@@ -99,11 +99,18 @@ async function patchSharedItem(token: string, id: string, patch: Partial<Content
 // caller (the board, item detail) defaults to the full fetch unchanged.
 // Share-scoped reads are unaffected either way: fetchSharedItems always
 // returns SharedCmsItem's fixed field set regardless of this flag.
-export function useContentItems(type?: ContentItemType, opts?: { summary?: boolean }) {
+// opts.instant = true paints the last list seen in this tab straight away, then
+// refreshes it. Only the board uses it: the item editor must never start from
+// an old copy of a script.
+let lastFullList: ContentItem[] | null = null;
+
+export function useContentItems(type?: ContentItemType, opts?: { summary?: boolean; instant?: boolean }) {
   const share = useShareContext();
   const summary = opts?.summary ?? false;
-  const [items, setItems] = useState<ContentItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const isFullList = !share && !type && !summary;
+  const start = opts?.instant && isFullList ? lastFullList : null;
+  const [items, setItems] = useState<ContentItem[]>(start ?? []);
+  const [loading, setLoading] = useState(!start);
   const dirtyRef = useRef(false);
 
   const load = useCallback(async () => {
@@ -112,7 +119,13 @@ export function useContentItems(type?: ContentItemType, opts?: { summary?: boole
     setLoading(false);
   }, [type, summary, share]);
 
-  useEffect(() => { setLoading(true); load(); }, [load]);
+  const hadStart = useRef(!!start);
+  useEffect(() => {
+    if (!hadStart.current) setLoading(true);
+    hadStart.current = false;
+    load();
+  }, [load]);
+  useEffect(() => { if (isFullList && !loading) lastFullList = items; }, [isFullList, loading, items]);
 
   // No share-scoped route creates a content item -- a public link only ever
   // edits what's already there (see app/api/share/[token]/content-items/[id]).

@@ -1,5 +1,8 @@
+import { Suspense } from 'react';
 import ContentDirector from '@/components/media/ContentDirector';
 
-export default async function MediaPage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
-  return <ContentDirector initial={(await searchParams).f} />;
+// Pre-built page: ContentDirector reads ?f= in the browser, so opening Media
+// does not wait on the server.
+export default function MediaPage() {
+  return <Suspense><ContentDirector /></Suspense>;
 }

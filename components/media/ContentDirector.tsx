@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { DndContext, MouseSensor, TouchSensor, pointerWithin, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -12,7 +12,7 @@ import {
   COLUMNS, movePatch, placeOf, postedLine, sgNow, shortsGroups, splitName, type ColumnId, type Place,
 } from '@/lib/director';
 import type { ContentItem, ContentItemType } from '@/lib/types';
-import CalendarView from './CalendarView';
+import { CalendarGrid } from './CalendarView';
 import s from './director.module.css';
 
 type Filter = 'ALL' | 'TURN' | ContentItemType;
@@ -121,8 +121,9 @@ function AddForm({ mode, onClose, onAdd }: {
   );
 }
 
-export default function ContentDirector({ initial }: { initial?: string }) {
-  const { items, loading, addItem, updateItem } = useContentItems();
+export default function ContentDirector() {
+  const initial = useSearchParams().get('f');
+  const { items, loading, addItem, updateItem } = useContentItems(undefined, { instant: true });
   const [filter, setFilter] = useState<Filter>(FILTERS.find((f) => f.id === initial)?.id ?? 'ALL');
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<Partial<Record<ColumnId, boolean>>>({});
@@ -271,7 +272,7 @@ export default function ContentDirector({ initial }: { initial?: string }) {
         )}
         <div style={{ borderTop: '1px solid #dcd9cf', paddingTop: 18 }}>
           <b>Calendar</b>
-          <CalendarView />
+          <CalendarGrid items={items} loading={loading} updateItem={updateItem} />
         </div>
       </div>
       {toast && <div className={s.toast} role="status">{toast.text}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}</div>}

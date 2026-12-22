@@ -154,12 +154,18 @@ function MobileDayCell({
   );
 }
 
+// Fetches its own light list. A page that already holds the items renders
+// CalendarGrid directly instead, so the list is not downloaded twice.
 export default function CalendarView() {
   // summary: true -- the calendar only ever reads post_date/post_time/name/
   // type/stage/status (see byDate/conflictingIds/DraggableItemPill above),
   // never body_md, so it skips fetching and discarding the full content of
   // every item across all 5 types on every page load (see useContentItems.ts).
-  const { items, loading, updateItem } = useContentItems(undefined, { summary: true });
+  const list = useContentItems(undefined, { summary: true });
+  return <CalendarGrid {...list} />;
+}
+
+export function CalendarGrid({ items, loading, updateItem }: Pick<ReturnType<typeof useContentItems>, 'items' | 'loading' | 'updateItem'>) {
   const share = useShareContext();
   const [cursor, setCursor] = useState(() => new Date());
   // Mobile day-detail selection -- defaults to today when today falls in
