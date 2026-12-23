@@ -97,7 +97,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
   const clock = (n: number) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
 
   return (
-    <div className={s.page}>
+    <div className={s.page} data-look={typeof window === 'undefined' ? undefined : new URLSearchParams(window.location.search).get('look') ?? undefined /* TEMP */}>
       <Link href="/media" className={s.crumb}>← All videos</Link>
 
       <div className={s.paper}>
@@ -110,7 +110,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
         </div>
 
         {/* Video on the left, what to do and his notes on the right, so he can watch and type together. */}
-        <div className={videoLink || youtube ? `${s.split} ${wide ? s.splitWide : ''}` : s.solo}>
+        <div className={videoLink || youtube ? `${s.stage} ${s.split} ${wide ? s.splitWide : ''}` : s.solo}>
           {(videoLink || youtube) && (
             <div className={s.watch}>
               {youtube ? (

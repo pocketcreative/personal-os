@@ -11,6 +11,7 @@ import { useContentItems, type NewItem } from '@/lib/useContentItems';
 import {
   COLUMNS, movePatch, placeOf, postedLine, sgNow, shortsGroups, splitName, type ColumnId, type Place,
 } from '@/lib/director';
+import { thumbOf } from '@/lib/clipVideo';
 import type { ContentItem, ContentItemType } from '@/lib/types';
 import { CalendarGrid } from './CalendarView';
 import s from './director.module.css';
@@ -29,7 +30,7 @@ const SHOW = 5;
 const SHOW_ALL: ColumnId[] = ['edit', 'review'];
 
 // One card on the board: a video, or all the shorts cut from one long video.
-interface Entry { id: string; href: string; code: string; title: string; place: Place; type: ContentItemType; item?: ContentItem; text: string }
+interface Entry { id: string; href: string; code: string; title: string; place: Place; type: ContentItemType; item?: ContentItem; text: string; thumb: string | null }
 
 // Whatever the pointer is on. Cards scrolled out of sight keep their place on the
 // page, so nothing counts unless the pointer is inside a column.
@@ -54,9 +55,13 @@ function BoardCard({ e, justDragged }: { e: Entry; justDragged: React.RefObject<
         if (!justDragged.current) router.push(e.href);
       }}
     >
-      {e.code && <b>{e.code}</b>}
-      <span className={s.title}>{e.title}</span>
-      <span className={s.line}>{e.place.line}</span>
+      {/* eslint-disable-next-line @next/next/no-img-element -- already small and behind login, so the image optimizer can't fetch it */}
+      {e.thumb && <img className={s.thumb} src={e.thumb} alt="" loading="lazy" draggable={false} onError={(ev) => { ev.currentTarget.hidden = true; }} />}
+      <span className={s.meta}>
+        {e.code && <b>{e.code}</b>}
+        <span className={s.title}>{e.title}</span>
+        <span className={s.line}>{e.place.line}</span>
+      </span>
     </a>
   );
 }
@@ -139,6 +144,7 @@ function AddForm({ mode, onClose, onAdd }: {
 
 export default function ContentDirector() {
   const initial = useSearchParams().get('f');
+  const look = useSearchParams().get('look') ?? undefined; // TEMP: picking a look
   const { items, loading, addItem, updateItem } = useContentItems(undefined, { instant: true });
   const [filter, setFilter] = useState<Filter>(FILTERS.find((f) => f.id === initial)?.id ?? 'ALL');
   const [find, setFind] = useState('');
@@ -158,14 +164,14 @@ export default function ContentDirector() {
   const entries = useMemo<Entry[]>(() => {
     const grouped = new Set(groups.flatMap((g) => g.clips.map((c) => c.id)));
     const single = items.filter((i) => !grouped.has(i.id)).map((i): Entry => ({
-      id: i.id, href: `/media/item/${i.id}`, ...splitName(i), place: placeOf(i, now), type: i.type, item: i, text: `${i.name} ${i.body_md}`,
+      id: i.id, href: `/media/item/${i.id}`, ...splitName(i), place: placeOf(i, now), type: i.type, item: i, text: `${i.name} ${i.body_md}`, thumb: thumbOf(i),
     }));
     const shorts = groups.map((g): Entry => {
       const n = splitName(g.source);
       return {
         id: `shorts-${g.source.id}`, href: `/media/shorts/${g.source.id}`, code: `${n.code} LTS`,
         title: `${n.title}, ${g.clips.length} ${g.clips.length === 1 ? 'clip' : 'clips'}`, place: g.place, type: 'lts',
-        text: g.clips.map((c) => `${c.name} ${c.body_md}`).join(' '),
+        text: g.clips.map((c) => `${c.name} ${c.body_md}`).join(' '), thumb: g.clips.map(thumbOf).find(Boolean) ?? null,
       };
     });
     return [...shorts, ...single];
@@ -226,7 +232,7 @@ export default function ContentDirector() {
   }
 
   return (
-    <div className={s.wrap}>
+    <div className={s.wrap} data-look={look}>
       <div className={s.panel}>
         <div className={s.top}>
         <div className={s.head}>
