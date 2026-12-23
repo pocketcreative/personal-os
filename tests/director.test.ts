@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  approvePatch, movePatch, nextFreeDate, numberedName, placeOf, postedLine, shortsGroups, splitName,
+  approvePatch, movePatch, nextFreeDate, nextToReview, numberedName, placeOf, postedLine, reviewQueue, shortsGroups, splitName,
 } from '@/lib/director';
 import { cancelZernioPosts, rescheduleZernioPosts } from '@/lib/zernio';
 import type { ContentItem } from '@/lib/types';
@@ -96,4 +96,13 @@ describe('a booked post that cannot be changed', () => {
     await expect(rescheduleZernioPosts([ref('scheduled')], '2026-12-30T09:00:00')).rejects.toThrow();
   });
   it('already gone counts as cancelled', async () => { reply(404); await expect(cancelZernioPosts([ref('scheduled')])).resolves.toBeUndefined(); });
+});
+
+it('reviews quick ones first and always finds the next', () => {
+  const r = (id: string, type: ContentItem['type'], name: string) => card({ id, type, name, stage: 'Post Production', status: 'To Review' });
+  const q = reviewQueue([r('l', 'lf', 'LF12: A'), r('b', 'lts', 'LTS 10 B'), r('a', 'lts', 'LTS 2 A'), card({ id: 'no' })], now);
+  expect(q.map((i) => i.id)).toEqual(['a', 'b', 'l']);
+  expect(nextToReview(q, 'b')!.id).toBe('l');
+  expect(nextToReview(q, 'l')!.id).toBe('a');
+  expect(nextToReview([q[0]], 'a')).toBeNull();
 });

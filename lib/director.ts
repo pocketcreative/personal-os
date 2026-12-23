@@ -40,7 +40,7 @@ export function placeOf(i: ContentItem, now: string): Place {
     return { ...done('Check it’s live, then add the link'), yours: days(i.post_date, today) <= 7 };
   }
   if (i.stage === 'Post Production' || i.stage === 'Selected Clips' || i.stage === 'Draft Clips') {
-    if (i.status === 'To Review') return { col: 'review', line: 'Watch and approve', yours: true };
+    if (i.status === 'To Review') return { col: 'review', line: 'Ready to watch', yours: true };
     if (i.status === 'not started') return { col: 'ready', line: 'Waiting for the agent', yours: false };
     if (i.status === 'Complete') {
       if (i.caption && i.post_date && i.type !== 'lf') return { col: 'sched', line: 'Check it and say yes', yours: true };
@@ -49,7 +49,7 @@ export function placeOf(i: ContentItem, now: string): Place {
     return { col: 'edit', line: i.agent_note ?? 'Not finished yet', yours: false };
   }
   if (i.stage === 'Production') {
-    return i.raw_footage ? { col: 'film', line: 'Filmed. Send to agent', yours: true } : { col: 'film', line: 'Filming now', yours: false };
+    return i.raw_footage ? { col: 'film', line: 'Send to agent', yours: true } : { col: 'film', line: 'Filming now', yours: false };
   }
   return { col: 'script', line: 'Script', yours: false };
 }
@@ -131,4 +131,15 @@ export function postedLine(all: ContentItem[], now: string): string {
   const lf = out.filter((i) => i.type === 'lf').length;
   const name = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
   return `${name}: ${lf} LF & ${out.length - lf} SF posted.`;
+}
+
+// Everything waiting for his eyes, quick ones first, for going through them one after another.
+export function reviewQueue(all: ContentItem[], now: string): ContentItem[] {
+  const order: ContentItemType[] = ['sf', 'lts', 'ad', 'vsl', 'other', 'lf'];
+  return all.filter((i) => placeOf(i, now).col === 'review')
+    .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name, 'en', { numeric: true }));
+}
+export function nextToReview(queue: ContentItem[], id: string): ContentItem | null {
+  const rest = queue.slice(queue.findIndex((i) => i.id === id) + 1).concat(queue).filter((i) => i.id !== id);
+  return rest[0] ?? null;
 }

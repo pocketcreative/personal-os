@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  COLUMNS, MOVE_TO, approvePatch, isPosted, movePatch, nextFreeDate, niceDate, placeOf, sgNow, splitName, type ColumnId,
+  COLUMNS, MOVE_TO, approvePatch, isPosted, movePatch, nextFreeDate, niceDate, nextToReview, placeOf, reviewQueue, sgNow, splitName, type ColumnId,
 } from '@/lib/director';
 import { cannotPostReason, finishedClipLink } from '@/lib/clipVideo';
 import { driveFileId } from '@/lib/driveVideo';
@@ -12,7 +12,7 @@ import s from './director.module.css';
 
 type Update = (id: string, patch: Partial<ContentItem>) => Promise<ContentItem | null>;
 interface Props {
-  item: ContentItem; all: ContentItem[]; onUpdate: Update; openNotes: number; draftingNote: boolean;
+  item: ContentItem; all: ContentItem[]; onUpdate: Update; openNotes: number; draftingNote: boolean; reviewing?: boolean;
   onAdd: (type: ContentItemType, name: string, extra?: NewItem) => Promise<ContentItem | null>;
 }
 
@@ -26,8 +26,13 @@ async function videoProblem(link: string): Promise<string | null> {
   return r.headers.get('content-type')?.startsWith('video/') ? null : 'That link isn’t a video.';
 }
 
+// The last video he dealt with in fast review, so a wrong key can be undone from the next one.
+interface Done { id: string; code: string; what: string; undo: Partial<ContentItem> }
+let lastDone: Done | null = null;
+function rememberDone(d: Done | null) { lastDone = d; }
+
 // The one or two things this card needs next. Everything else sits under More details.
-export default function CardActions({ item, all, onUpdate, openNotes, draftingNote, onAdd }: Props) {
+export default function CardActions({ item, all, onUpdate, openNotes, draftingNote, reviewing, onAdd }: Props) {
   const router = useRouter();
   const now = sgNow();
   const today = now.slice(0, 10);
@@ -48,11 +53,31 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
     if ('problem' in p) return setMsg({ text: p.problem, bad: true });
     await run(p, `Moved to ${COLUMNS.find((c) => c.id === to)!.label}.`);
   }
+  // The next one in line, worked out before this card leaves it.
+  const upNext = reviewing ? nextToReview(reviewQueue(all, now), item.id) : null;
+  function forward(what?: string) {
+    rememberDone(what ? { id: item.id, code: splitName(item).code, what, undo: { stage: item.stage, status: item.status, agent_note: item.agent_note } } : null);
+    router.push(upNext ? `/media/item/${upNext.id}?review=1` : '/media');
+  }
   async function approve() {
     const next = all.find((i) => i.id !== item.id && i.type === item.type && placeOf(i, now).col === 'review');
     const saved = await run(approvePatch(item, today), 'Approved.');
-    if (saved && item.type !== 'lf' && next) router.push(`/media/item/${next.id}`);
+    if (saved && reviewing) forward('approved');
+    else if (saved && item.type !== 'lf' && next) router.push(`/media/item/${next.id}`);
   }
+
+  const canApprove = !!reviewing && !busy && openNotes === 0 && !draftingNote;
+  useEffect(() => {
+    if (!reviewing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'a' && canApprove) approve();
+      if (k === 's' && !busy && !draftingNote) forward();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const left = all.filter((i) => i.id !== item.id && i.type === item.type && placeOf(i, now).col === 'review').length;
   const col = place.col;
@@ -73,12 +98,15 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
       {col === 'review' && (openNotes > 0 || draftingNote ? (
         <>
           <span>{openNotes > 0 ? `${openNotes} ${openNotes === 1 ? 'note' : 'notes'} to fix.` : 'Finish your note below, then add it.'} Approve comes back when there are no open notes.</span>
-          {openNotes > 0 && <div><button type="button" className={s.b1} disabled={busy || draftingNote} onClick={() => run({ status: 'In Progress', agent_note: 'Fixing your notes' }, 'Notes sent. It’s back in Agent editing.')}>Send notes to agent</button></div>}
+          {openNotes > 0 && <div><button type="button" className={s.b1} disabled={busy || draftingNote} onClick={() => run({ status: 'In Progress', agent_note: 'Fixing your notes' }, 'Notes sent. It’s back in Agent editing.').then((r) => { if (r && reviewing) forward('sent back with your notes'); })}>Send notes to agent</button></div>}
         </>
       ) : (
         <>
-          <div><button type="button" className={s.b1} disabled={busy} onClick={approve}>Approve</button></div>
-          <span className={s.sm}>{left > 0 ? `${left} more to review. ` : ''}Approve never posts anything.</span>
+          <div className={s.row}>
+            <button type="button" className={s.b1} disabled={busy} onClick={approve}>Approve</button>
+            {reviewing && <button type="button" className={s.b2} disabled={busy} onClick={() => forward()}>Skip</button>}
+          </div>
+          <span className={s.sm}>{!reviewing && left > 0 ? `${left} more to review. ` : ''}Approve never posts anything.</span>
         </>
       ))}
 
@@ -88,13 +116,18 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
 
       {item.type === 'lf' && ['cap', 'sched', 'posted', 'arch'].includes(col) && <MakeShorts item={item} all={all} onAdd={onAdd} />}
 
-      {moves.length > 0 && !['posted', 'arch'].includes(col) && !(item.stage === 'Scheduled' && place.line.startsWith('Booked')) && (
+      {!reviewing && moves.length > 0 && !['posted', 'arch'].includes(col) && !(item.stage === 'Scheduled' && place.line.startsWith('Booked')) && (
         <label className={s.foot}><span className={s.sm}>Move it to</span>
           <select className={s.field} value="" disabled={busy} onChange={(e) => move(e.target.value as ColumnId)}>
             <option value="" disabled>Choose</option>
             {moves.map((m) => <option key={m} value={m}>{COLUMNS.find((c) => c.id === m)!.label}</option>)}
           </select>
         </label>
+      )}
+      {reviewing && lastDone && lastDone.id !== item.id && (
+        <div className={s.sm} role="status">{lastDone.code} {lastDone.what}.{' '}
+          <button type="button" className={s.lkb} disabled={busy} onClick={async () => { const d = lastDone!; if (await onUpdate(d.id, d.undo)) { rememberDone(null); router.push(`/media/item/${d.id}?review=1`); } }}>Undo</button>
+        </div>
       )}
       {msg && (
         <div role="status" className={msg.bad ? s.err : undefined}>{msg.text}{' '}

@@ -1,4 +1,4 @@
-import { driveFileId, youtubeEmbed } from '@/lib/driveVideo';
+import { driveFileId } from '@/lib/driveVideo';
 import type { ContentItem } from '@/lib/types';
 
 type ClipFields = Pick<ContentItem, 'type' | 'raw_footage'> & { finished_video?: string | null };
@@ -16,12 +16,4 @@ export function cannotPostReason(item: ClipFields): string | null {
   if (item.type === 'lf') return 'Long videos go to YouTube, which isn’t connected here yet.';
   if (item.type !== 'lts' && item.type !== 'sf') return 'Only shorts can be posted from here.';
   return finishedClipLink(item) ? null : 'No finished video on this card. Add the Drive link to it first.';
-}
-
-// The small picture for a card: the video's own, or YouTube's for a posted long video.
-export function thumbOf(item: ClipFields & Pick<ContentItem, 'posted_footage'>): string | null {
-  const link = finishedClipLink(item);
-  if (link) return `/api/media/${driveFileId(link)}/thumb`;
-  const yt = youtubeEmbed(item.posted_footage);
-  return yt ? `https://i.ytimg.com/vi/${yt.split('/').pop()}/mqdefault.jpg` : null;
 }

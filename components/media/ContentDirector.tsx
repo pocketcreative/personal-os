@@ -9,9 +9,8 @@ import { CSS } from '@dnd-kit/utilities';
 import ShareControl from '@/components/shares/ShareControl';
 import { useContentItems, type NewItem } from '@/lib/useContentItems';
 import {
-  COLUMNS, movePatch, placeOf, postedLine, sgNow, shortsGroups, splitName, type ColumnId, type Place,
+  COLUMNS, movePatch, placeOf, postedLine, reviewQueue, sgNow, shortsGroups, splitName, type ColumnId, type Place,
 } from '@/lib/director';
-import { thumbOf } from '@/lib/clipVideo';
 import type { ContentItem, ContentItemType } from '@/lib/types';
 import { CalendarGrid } from './CalendarView';
 import s from './director.module.css';
@@ -30,7 +29,7 @@ const SHOW = 5;
 const SHOW_ALL: ColumnId[] = ['edit', 'review'];
 
 // One card on the board: a video, or all the shorts cut from one long video.
-interface Entry { id: string; href: string; code: string; title: string; place: Place; type: ContentItemType; item?: ContentItem; text: string; thumb: string | null }
+interface Entry { id: string; href: string; code: string; title: string; place: Place; type: ContentItemType; item?: ContentItem; text: string }
 
 // Whatever the pointer is on. Cards scrolled out of sight keep their place on the
 // page, so nothing counts unless the pointer is inside a column.
@@ -55,13 +54,9 @@ function BoardCard({ e, justDragged }: { e: Entry; justDragged: React.RefObject<
         if (!justDragged.current) router.push(e.href);
       }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element -- already small and behind login, so the image optimizer can't fetch it */}
-      {e.thumb && <img className={s.thumb} src={e.thumb} alt="" loading="lazy" draggable={false} onError={(ev) => { ev.currentTarget.hidden = true; }} />}
-      <span className={s.meta}>
-        {e.code && <b>{e.code}</b>}
-        <span className={s.title}>{e.title}</span>
-        <span className={s.line}>{e.place.line}</span>
-      </span>
+      {e.code && <b>{e.code}</b>}
+      <span className={s.title}>{e.title}</span>
+      <span className={s.line}>{e.place.line}</span>
     </a>
   );
 }
@@ -144,7 +139,6 @@ function AddForm({ mode, onClose, onAdd }: {
 
 export default function ContentDirector() {
   const initial = useSearchParams().get('f');
-  const look = useSearchParams().get('look') ?? undefined; // TEMP: picking a look
   const { items, loading, addItem, updateItem } = useContentItems(undefined, { instant: true });
   const [filter, setFilter] = useState<Filter>(FILTERS.find((f) => f.id === initial)?.id ?? 'ALL');
   const [find, setFind] = useState('');
@@ -160,18 +154,19 @@ export default function ContentDirector() {
   );
 
   const now = sgNow();
+  const queue = reviewQueue(items, now);
   const groups = useMemo(() => shortsGroups(items, now), [items, now]);
   const entries = useMemo<Entry[]>(() => {
     const grouped = new Set(groups.flatMap((g) => g.clips.map((c) => c.id)));
     const single = items.filter((i) => !grouped.has(i.id)).map((i): Entry => ({
-      id: i.id, href: `/media/item/${i.id}`, ...splitName(i), place: placeOf(i, now), type: i.type, item: i, text: `${i.name} ${i.body_md}`, thumb: thumbOf(i),
+      id: i.id, href: `/media/item/${i.id}`, ...splitName(i), place: placeOf(i, now), type: i.type, item: i, text: `${i.name} ${i.body_md}`,
     }));
     const shorts = groups.map((g): Entry => {
       const n = splitName(g.source);
       return {
         id: `shorts-${g.source.id}`, href: `/media/shorts/${g.source.id}`, code: `${n.code} LTS`,
         title: `${n.title}, ${g.clips.length} ${g.clips.length === 1 ? 'clip' : 'clips'}`, place: g.place, type: 'lts',
-        text: g.clips.map((c) => `${c.name} ${c.body_md}`).join(' '), thumb: g.clips.map(thumbOf).find(Boolean) ?? null,
+        text: g.clips.map((c) => `${c.name} ${c.body_md}`).join(' '),
       };
     });
     return [...shorts, ...single];
@@ -232,7 +227,7 @@ export default function ContentDirector() {
   }
 
   return (
-    <div className={s.wrap} data-look={look}>
+    <div className={s.wrap}>
       <div className={s.panel}>
         <div className={s.top}>
         <div className={s.head}>
@@ -255,6 +250,7 @@ export default function ContentDirector() {
           )}
         </div>
         {!loading && <div className={s.goal}>{postedLine(items, now)}</div>}
+        {queue.length > 0 && <Link href={`/media/item/${queue[0].id}?review=1`} className={s.b1}>Review {queue.length} {queue.length === 1 ? 'video' : 'videos'}</Link>}
         </div>
         <div className={s.bar}>
           <div className={s.filt} role="group" aria-label="Show">
@@ -288,7 +284,7 @@ export default function ContentDirector() {
                   open={!!open[c.id] || !!q} onOpen={() => setOpen((o) => ({ ...o, [c.id]: !o[c.id] }))}
                 >
                   {c.id === 'script' && <button type="button" className={s.newb} onClick={() => setAdding('script')}>+ New script</button>}
-                  {c.id === 'film' && <button type="button" className={s.newb} onClick={() => setAdding('film')}>+ Add filmed video</button>}
+                  {c.id === 'film' && <button type="button" className={s.newb} onClick={() => setAdding('film')}>+ Add video</button>}
                 </Column>
               ))}
             </div>

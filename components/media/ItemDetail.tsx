@@ -1,12 +1,12 @@
 'use client';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useContentItems, type NewItem } from '@/lib/useContentItems';
 import { useContentItemComments } from '@/lib/useContentItemComments';
 import { finishedClipLink } from '@/lib/clipVideo';
-import { placeOf, sgNow } from '@/lib/director';
+import { placeOf, reviewQueue, sgNow } from '@/lib/director';
 import CardActions from './CardActions';
 import s from './director.module.css';
 import { driveViewUrl, streamSrc, youtubeEmbed } from '@/lib/driveVideo';
@@ -94,11 +94,33 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
   const col = placeOf(item, sgNow()).col;
   const youtube = videoLink ? null : youtubeEmbed(item.posted_footage);
   const wide = !!youtube || item.type === 'lf' || item.type === 'vsl';
+  // Fast review: one video after another in the dark, with keys.
+  const reviewing = useSearchParams().get('review') === '1' && col === 'review';
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    if (!reviewing) return;
+    videoRef.current?.play().catch(() => {}); // a browser may refuse sound until he taps once
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input,textarea,select,button,a,video,[contenteditable=true]')) return;
+      const v = videoRef.current;
+      if (e.key === ' ' && v) { e.preventDefault(); if (v.paused) v.play().catch(() => {}); else v.pause(); }
+      if (e.key.toLowerCase() === 'n') { e.preventDefault(); v?.pause(); noteRef.current?.focus(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [reviewing]);
   const clock = (n: number) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
 
   return (
-    <div className={s.page} data-look={typeof window === 'undefined' ? undefined : new URLSearchParams(window.location.search).get('look') ?? undefined /* TEMP */}>
-      <Link href="/media" className={s.crumb}>← All videos</Link>
+    <div className={s.page} data-review={reviewing || undefined}>
+      {reviewing ? (
+        <div className={s.rtop}>
+          <Link href="/media" className={s.crumb}>← Stop reviewing</Link>
+          <div className={s.keys}><span><kbd>Space</kbd>Play</span><span><kbd>A</kbd>Approve</span><span><kbd>N</kbd>Write a note</span><span><kbd>S</kbd>Skip</span></div>
+          <span className={s.goal}>{reviewQueue(allItems, sgNow()).length} left</span>
+        </div>
+      ) : <Link href="/media" className={s.crumb}>← All videos</Link>}
 
       <div className={s.paper}>
         <div className={s.title2}>
@@ -128,14 +150,19 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
               <a href={item.raw_footage} target="_blank" rel="noopener noreferrer" className={s.lkb}>{col === 'review' ? 'Watch it in Google Drive' : 'Open the video folder'}</a>
             )}
             <CardActions
-              item={item} all={allItems} onUpdate={onUpdate} onAdd={onAdd}
+              item={item} all={allItems} onUpdate={onUpdate} onAdd={onAdd} reviewing={reviewing}
               openNotes={comments.filter((c) => !c.resolved).length} draftingNote={!!commentDraft.trim()}
             />
             <section aria-label="Notes" className={s.notes}>
               <label className={s.lab}>
                 <span>Notes{noteAt != null && <span className={s.at}> at {clock(noteAt)}</span>}</span>
                 <textarea
-                  className={s.field} rows={3} value={commentDraft} placeholder="Example: cut the pause here"
+                  ref={noteRef} className={s.field} rows={3} value={commentDraft}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submitComment(); }
+                    if (e.key === 'Escape') e.currentTarget.blur();
+                  }}
+                  placeholder="Example: cut the pause here"
                   onChange={(e) => {
                     if (!commentDraft.trim() && videoRef.current) setNoteAt(Math.floor(videoRef.current.currentTime));
                     if (!e.target.value.trim()) setNoteAt(null);
@@ -165,7 +192,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
           </div>
         </div>
 
-        <div className={s.script}>
+        {!reviewing && <div className={s.script}>
           <h2>Script{saveMsg && <span className={s.sm}>{saveMsg}</span>}</h2>
             <div>
               <div style={{ border: '1px solid rgba(17,17,17,.1)', borderRadius: 8, background: '#fff', padding: '4px 12px' }}>
@@ -208,7 +235,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
               style={{ font: "600 13px 'Inter Tight', sans-serif", color: '#c0392b', background: 'transparent', border: '1px solid rgba(192,57,43,.3)', borderRadius: 7, padding: '10px 18px', cursor: 'pointer', marginTop: 12 }}
             >Delete</button>
             </details>
-        </div>
+        </div>}
       </div>
     </div>
   );
