@@ -6,9 +6,10 @@ import {
 } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { useContentItems } from '@/lib/useContentItems';
+import { splitName } from '@/lib/director';
 import { useShareContext } from '@/lib/shareContext';
 import {
-  CONFLICT_WINDOW_MINUTES, CONTENT_ITEM_TYPE_LABELS, itemScheduledTime, timeToMinutes, type ContentItem,
+  CONFLICT_WINDOW_MINUTES, itemScheduledTime, timeToMinutes, type ContentItem,
 } from '@/lib/types';
 
 // Same-day items whose times land within CONFLICT_WINDOW_MINUTES of each
@@ -70,17 +71,17 @@ function DraggableItemPill({ item, conflict, readOnly, disableDrag }: { item: Co
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 5 }}>
-        <span style={{ font: "700 9px 'Inter Tight', sans-serif", color: '#024ADD', letterSpacing: '.02em' }}>
-          {item.type.toUpperCase()}
+        <span style={{ font: "700 11.5px 'Inter Tight', sans-serif", color: '#024ADD' }}>
+          {splitName(item).code || item.type.toUpperCase()}
         </span>
         {time && (
-          <span style={{ font: "600 9px 'Inter Tight', sans-serif", color: conflict ? '#b3261e' : 'rgba(2,74,221,.7)', whiteSpace: 'nowrap' }}>
+          <span style={{ font: "600 11px 'Inter Tight', sans-serif", color: conflict ? '#b3261e' : 'rgba(2,74,221,.7)', whiteSpace: 'nowrap' }}>
             {conflict ? '⚠️ ' : ''}{time}
           </span>
         )}
       </div>
-      <span style={{ display: 'block', font: "500 11px 'Inter Tight', sans-serif", color: '#111', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {item.name}
+      <span style={{ display: 'block', font: "500 12.5px 'Inter Tight', sans-serif", color: '#111', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {splitName(item).title}
       </span>
     </div>
   );
@@ -91,13 +92,13 @@ function DroppableDay({ date, inMonth, children }: { date: string; inMonth: bool
   const today = isoDate(new Date()) === date;
   return (
     <div ref={setNodeRef} style={{
-      minHeight: 92, borderRadius: 8, padding: 6,
+      minHeight: 96, borderRadius: 9, padding: 8,
       background: isOver ? 'rgba(2,74,221,.08)' : inMonth ? '#fff' : 'rgba(17,17,17,.015)',
       border: isOver ? '1px solid rgba(2,74,221,.35)' : today ? '1px solid rgba(2,74,221,.3)' : '1px solid rgba(17,17,17,.06)',
       transition: 'background .12s ease, border-color .12s ease',
     }}>
       <div style={{
-        font: "700 11px 'Inter Tight', sans-serif",
+        font: "600 13px 'Inter Tight', sans-serif",
         color: inMonth ? (today ? '#024ADD' : '#111') : 'rgba(17,17,17,.25)', marginBottom: 4,
       }}>
         {Number(date.slice(-2))}
@@ -156,6 +157,14 @@ function MobileDayCell({
 
 // Fetches its own light list. A page that already holds the items renders
 // CalendarGrid directly instead, so the list is not downloaded twice.
+const navButton: React.CSSProperties = {
+  width: 36, height: 36, display: 'grid', placeItems: 'center', background: '#fff', border: '1px solid rgba(17,17,17,.14)',
+  borderRadius: 9, cursor: 'pointer', color: '#111', font: "600 13px 'Inter Tight', sans-serif",
+};
+function Chevron({ left }: { left?: boolean }) {
+  return <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={left ? 'M6.5 1.5L2 6l4.5 4.5' : 'M1.5 1.5L6 6l-4.5 4.5'} /></svg>;
+}
+
 export default function CalendarView() {
   // summary: true -- the calendar only ever reads post_date/post_time/name/
   // type/stage/status (see byDate/conflictingIds/DraggableItemPill above),
@@ -165,7 +174,7 @@ export default function CalendarView() {
   return <CalendarGrid {...list} />;
 }
 
-export function CalendarGrid({ items, loading, updateItem }: Pick<ReturnType<typeof useContentItems>, 'items' | 'loading' | 'updateItem'>) {
+export function CalendarGrid({ items, loading, updateItem, title }: Pick<ReturnType<typeof useContentItems>, 'items' | 'loading' | 'updateItem'> & { title?: string }) {
   const share = useShareContext();
   const [cursor, setCursor] = useState(() => new Date());
   // Mobile day-detail selection -- defaults to today when today falls in
@@ -198,7 +207,8 @@ export function CalendarGrid({ items, loading, updateItem }: Pick<ReturnType<typ
   const gridStart = new Date(monthStart);
   gridStart.setDate(gridStart.getDate() - gridStart.getDay());
   const days: { date: Date; inMonth: boolean }[] = [];
-  for (let i = 0; i < 42; i++) {
+  const weeks = Math.ceil((monthStart.getDay() + new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate()) / 7);
+  for (let i = 0; i < weeks * 7; i++) {
     const d = new Date(gridStart);
     d.setDate(gridStart.getDate() + i);
     days.push({ date: d, inMonth: d.getMonth() === cursor.getMonth() });
@@ -218,27 +228,25 @@ export function CalendarGrid({ items, loading, updateItem }: Pick<ReturnType<typ
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
       <div style={{ padding: '0 clamp(14px, 3vw, 44px) 8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-          <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
-            style={{ font: "700 14px 'Inter Tight', sans-serif", background: 'none', border: 'none', cursor: 'pointer', color: '#111', padding: '4px 8px' }}>‹</button>
-          <div style={{ font: "700 15px 'Archivo', sans-serif", color: '#111', minWidth: 140, textAlign: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+          {title && <h2 style={{ margin: 0, flex: 1, font: "700 17px 'Inter Tight', sans-serif", letterSpacing: '-.015em' }}>{title}</h2>}
+          <button type="button" onClick={() => setCursor(new Date())} style={{ ...navButton, width: 'auto', padding: '0 14px' }}>Today</button>
+          <button type="button" aria-label="Month before" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} style={navButton}><Chevron left /></button>
+          <div aria-live="polite" style={{ font: "600 15px 'Inter Tight', sans-serif", color: '#111', minWidth: 132, textAlign: 'center' }}>
             {cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
           </div>
-          <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
-            style={{ font: "700 14px 'Inter Tight', sans-serif", background: 'none', border: 'none', cursor: 'pointer', color: '#111', padding: '4px 8px' }}>›</button>
-          <button onClick={() => setCursor(new Date())}
-            style={{ font: "600 12px 'Inter Tight', sans-serif", background: 'rgba(17,17,17,.06)', border: 'none', borderRadius: 20, cursor: 'pointer', color: '#111', padding: '6px 14px', marginLeft: 4 }}>Today</button>
+          <button type="button" aria-label="Month after" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} style={navButton}><Chevron /></button>
         </div>
 
         {loading ? (
-          <div style={{ font: "500 13px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)', padding: '20px 0' }}>Loading…</div>
+          <div style={{ font: "500 13px 'Inter Tight', sans-serif", color: '#5d5b54', padding: '20px 0' }}>Loading…</div>
         ) : (
           <>
             {/* Month grid: desktop only (see .calendar-grid in globals.css). */}
             <div className="calendar-grid">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 6 }}>
                 {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                  <div key={d} style={{ font: "700 10px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)', textTransform: 'uppercase', letterSpacing: '.04em', textAlign: 'center' }}>{d}</div>
+                  <div key={d} style={{ font: "600 12.5px 'Inter Tight', sans-serif", color: '#5d5b54', textAlign: 'center' }}>{d}</div>
                 ))}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
@@ -264,7 +272,7 @@ export function CalendarGrid({ items, loading, updateItem }: Pick<ReturnType<typ
             <div className="calendar-agenda">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 4 }}>
                 {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
-                  <div key={i} style={{ font: "700 9px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)', textTransform: 'uppercase', textAlign: 'center' }}>{d}</div>
+                  <div key={i} style={{ font: "700 9px 'Inter Tight', sans-serif", color: '#5d5b54', textTransform: 'uppercase', textAlign: 'center' }}>{d}</div>
                 ))}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
@@ -294,7 +302,7 @@ export function CalendarGrid({ items, loading, updateItem }: Pick<ReturnType<typ
                     {new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
                   </div>
                   {(byDate.get(selectedDate) ?? []).length === 0 ? (
-                    <div style={{ font: "500 13px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)' }}>Nothing scheduled this day.</div>
+                    <div style={{ font: "500 13px 'Inter Tight', sans-serif", color: '#5d5b54' }}>Nothing scheduled this day.</div>
                   ) : (
                     (() => {
                       const dayItems = byDate.get(selectedDate) ?? [];
@@ -306,16 +314,8 @@ export function CalendarGrid({ items, loading, updateItem }: Pick<ReturnType<typ
                   )}
                 </div>
               ) : (
-                <div style={{ font: "500 12px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.35)', padding: '12px 2px 0' }}>Tap a day to see what&apos;s scheduled.</div>
+                <div style={{ font: "500 12px 'Inter Tight', sans-serif", color: '#5d5b54', padding: '12px 2px 0' }}>Tap a day to see what&apos;s scheduled.</div>
               )}
-            </div>
-
-            <div style={{ marginTop: 24, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-              {(['lf', 'lts', 'sf', 'ad', 'vsl'] as const).map((t) => (
-                <div key={t} style={{ font: "500 11px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)' }}>
-                  {t.toUpperCase()} = {CONTENT_ITEM_TYPE_LABELS[t]}
-                </div>
-              ))}
             </div>
           </>
         )}

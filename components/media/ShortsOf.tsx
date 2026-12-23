@@ -13,8 +13,8 @@ export default function ShortsOf({ id }: { id: string }) {
   const n = group && splitName(group.source);
   return (
     <div className={s.wrap} style={{ maxWidth: 900 }}>
-      <Link href="/media" className={s.lkb}>Back to all videos</Link>
-      <div className={s.panel}>
+      <Link href="/media" className={s.crumb}>← All videos</Link>
+      <div className={s.sheet} style={{ marginTop: 12 }}>
         {loading ? <span className={s.sm}>Loading…</span> : !group || !n ? <span>No shorts from this video yet.</span> : (
           <>
             <div className={s.head}><h1>{n.code} LTS</h1></div>

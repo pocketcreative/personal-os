@@ -8,6 +8,7 @@ import { useContentItemComments } from '@/lib/useContentItemComments';
 import { finishedClipLink } from '@/lib/clipVideo';
 import { placeOf, sgNow } from '@/lib/director';
 import CardActions from './CardActions';
+import s from './director.module.css';
 import { driveViewUrl, streamSrc, youtubeEmbed } from '@/lib/driveVideo';
 import { CONTENT_ITEM_TYPE_LABELS, type ContentItem, type ContentItemType } from '@/lib/types';
 
@@ -50,7 +51,6 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
 }) {
   const [name, setName] = useState(item.name);
   const [bodyDraft, setBodyDraft] = useState(item.body_md);
-  const [activeTab, setActiveTab] = useState<'details' | 'comments'>('details');
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,7 +59,8 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
 
   const { comments, loading: commentsLoading, addComment, setResolved, deleteComment } = useContentItemComments(item.id);
   const [commentDraft, setCommentDraft] = useState('');
-  const [commentTs, setCommentTs] = useState('');
+  // The moment in the video when he started typing, so a note still points at the right spot if it keeps playing.
+  const [noteAt, setNoteAt] = useState<number | null>(null);
   const [postingComment, setPostingComment] = useState(false);
 
   function bodyChanged(text: string) {
@@ -80,11 +81,9 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
     const body = commentDraft.trim();
     if (!body || postingComment) return;
     setPostingComment(true);
-    const typed = commentTs.trim();
-    const seconds = typed ? Number(typed) : videoRef.current ? Math.floor(videoRef.current.currentTime) : null;
-    const ok = await addComment(body, Number.isFinite(seconds) ? seconds : null);
+    const ok = await addComment(body, noteAt);
     setPostingComment(false);
-    if (ok) { setCommentDraft(''); setCommentTs(''); }
+    if (ok) { setCommentDraft(''); setNoteAt(null); }
   }
 
   // The clip itself wins. reference_video often holds a plain text note, which
@@ -93,63 +92,81 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
   const videoLink = clipLink ?? (item.reference_video && /\/file\/d\//.test(item.reference_video) ? item.reference_video : null);
 
   const col = placeOf(item, sgNow()).col;
-  const noteRef = useRef<HTMLTextAreaElement | null>(null);
+  const youtube = videoLink ? null : youtubeEmbed(item.posted_footage);
+  const wide = !!youtube || item.type === 'lf' || item.type === 'vsl';
+  const clock = (n: number) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
 
   return (
-    <div style={{ width: '96%', maxWidth: 1100, margin: '0 auto', padding: 'clamp(16px, 6vw, 40px) 0' }}>
-      <Link href="/media" style={{ font: "600 12px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.5)', textDecoration: 'none' }}>
-        ← Back to all videos
-      </Link>
+    <div className={s.page}>
+      <Link href="/media" className={s.crumb}>← All videos</Link>
 
-      <div style={{ background: '#fbfaf7', border: '1px solid rgba(0,0,0,.08)', borderRadius: 10, boxShadow: '0 2px 18px rgba(0,0,0,.05)', marginTop: 12 }}>
-        <div style={{ padding: '24px 28px', borderBottom: '1px solid rgba(17,17,17,.08)', display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'flex-start' }}>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+      <div className={s.paper}>
+        <div className={s.title2}>
+          <textarea
+            className={s.name} aria-label="Title" rows={1} value={name} onChange={(e) => setName(e.target.value.replace(/\n/g, ' '))}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
             onBlur={() => { if (name.trim() && name !== item.name) saveField({ name: name.trim() }); }}
-            style={{ flex: 1, font: "700 20px 'Inter Tight', sans-serif", color: '#111', border: 'none', outline: 'none', background: 'transparent' }}
           />
         </div>
 
-        {!videoLink && youtubeEmbed(item.posted_footage) && (
-          <div style={{ padding: '20px 28px 0' }}>
-            <iframe src={youtubeEmbed(item.posted_footage)!} title={item.name} allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" style={{ width: '100%', maxWidth: 720, aspectRatio: '16 / 9', border: 0, borderRadius: 8, background: '#111', display: 'block' }} />
-          </div>
-        )}
-        {videoLink && (
-          <div style={{ padding: '20px 28px 0' }}>
-            <video ref={videoRef} src={`${streamSrc(videoLink)}?small=1`} controls playsInline preload="metadata" style={{ width: '100%', maxWidth: item.type === 'lf' || item.type === 'vsl' ? 720 : 320, maxHeight: '70vh', borderRadius: 8, background: '#111', display: 'block' }} />
-            <a href={driveViewUrl(videoLink)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 10, font: "600 12px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.55)' }}>Open in Google Drive ↗</a>
-          </div>
-        )}
-
-        <div style={{ padding: '20px 28px 6px' }}>
-          {!videoLink && item.raw_footage?.startsWith('https://') && (
-            <a href={item.raw_footage} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginBottom: 12, font: "700 14px 'Inter Tight', sans-serif", color: '#024ADD' }}>{col === 'review' ? 'Watch it in Google Drive ↗' : 'Open the video folder ↗'}</a>
+        {/* Video on the left, what to do and his notes on the right, so he can watch and type together. */}
+        <div className={videoLink || youtube ? `${s.split} ${wide ? s.splitWide : ''}` : s.solo}>
+          {(videoLink || youtube) && (
+            <div className={s.watch}>
+              {youtube ? (
+                <iframe src={youtube} title={item.name} allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" style={{ width: '100%', aspectRatio: '16 / 9', border: 0, borderRadius: 12, background: '#111', display: 'block' }} />
+              ) : (
+                <>
+                  <video ref={videoRef} src={`${streamSrc(videoLink!)}?small=1`} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: '78vh', borderRadius: 12, background: '#111', display: 'block' }} />
+                  <a href={driveViewUrl(videoLink!)} target="_blank" rel="noopener noreferrer" className={s.crumb} style={{ display: 'inline-block', marginTop: 12 }}>Open in Google Drive</a>
+                </>
+              )}
+            </div>
           )}
-          <CardActions
-            item={item} all={allItems} onUpdate={onUpdate} onAdd={onAdd}
-            openNotes={comments.filter((c) => !c.resolved).length} draftingNote={!!commentDraft.trim()}
-            onWriteNote={() => { setActiveTab('comments'); setTimeout(() => noteRef.current?.focus(), 50); }}
-          />
+          <div className={s.side}>
+            {!videoLink && item.raw_footage?.startsWith('https://') && (
+              <a href={item.raw_footage} target="_blank" rel="noopener noreferrer" className={s.lkb}>{col === 'review' ? 'Watch it in Google Drive' : 'Open the video folder'}</a>
+            )}
+            <CardActions
+              item={item} all={allItems} onUpdate={onUpdate} onAdd={onAdd}
+              openNotes={comments.filter((c) => !c.resolved).length} draftingNote={!!commentDraft.trim()}
+            />
+            <section aria-label="Notes" className={s.notes}>
+              <label className={s.lab}>
+                <span>Notes{noteAt != null && <span className={s.at}> at {clock(noteAt)}</span>}</span>
+                <textarea
+                  className={s.field} rows={3} value={commentDraft} placeholder="Example: cut the pause here"
+                  onChange={(e) => {
+                    if (!commentDraft.trim() && videoRef.current) setNoteAt(Math.floor(videoRef.current.currentTime));
+                    if (!e.target.value.trim()) setNoteAt(null);
+                    setCommentDraft(e.target.value);
+                  }}
+                />
+                {videoLink && <span className={s.sm}>The time in the video is added for you.</span>}
+              </label>
+              <div><button type="button" className={s.b2} onClick={submitComment} disabled={postingComment || !commentDraft.trim()}>{postingComment ? 'Saving…' : 'Add note'}</button></div>
+              <div>
+                {commentsLoading ? <span className={s.sm}>Loading…</span> : comments.length === 0 ? <span className={s.sm}>No notes yet.</span> : comments.map((c) => (
+                  <div key={c.id} className={`${s.note} ${c.resolved ? s.fixed : ''}`}>
+                    <div>
+                      {c.video_timestamp_seconds != null && (
+                        <button type="button" className={s.stamp} onClick={() => { if (videoRef.current) videoRef.current.currentTime = c.video_timestamp_seconds!; }}>{clock(c.video_timestamp_seconds)}</button>
+                      )}
+                      <span className={s.sm}>{c.author}</span>
+                      <span style={{ flex: 1 }} />
+                      <button type="button" onClick={() => setResolved(c.id, !c.resolved)}>{c.resolved ? 'Reopen' : 'Mark fixed'}</button>
+                      <button type="button" onClick={() => deleteComment(c.id)}>Delete</button>
+                    </div>
+                    <p>{c.body}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, padding: '14px 28px 0' }}>
-          <button onClick={() => setActiveTab('details')} style={{
-            font: "700 11px 'Archivo', sans-serif", letterSpacing: '.05em', textTransform: 'uppercase',
-            color: activeTab === 'details' ? '#fff' : 'rgba(17,17,17,.5)', background: activeTab === 'details' ? '#111' : 'rgba(17,17,17,.06)',
-            border: 'none', borderRadius: 7, padding: '9px 16px', cursor: 'pointer',
-          }}>Script</button>
-          <button onClick={() => setActiveTab('comments')} style={{
-            font: "700 11px 'Archivo', sans-serif", letterSpacing: '.05em', textTransform: 'uppercase',
-            color: activeTab === 'comments' ? '#fff' : 'rgba(17,17,17,.5)', background: activeTab === 'comments' ? '#111' : 'rgba(17,17,17,.06)',
-            border: 'none', borderRadius: 7, padding: '9px 16px', cursor: 'pointer',
-          }}>{`Notes${comments.length > 0 ? ` (${comments.length})` : ''}`}</button>
-          {saveMsg && <span style={{ font: "500 11px 'Inter Tight', sans-serif", color: '#3a9d5d', alignSelf: 'center' }}>{saveMsg}</span>}
-        </div>
-
-        {activeTab === 'details' ? (
-          <div style={{ padding: '20px 28px 28px' }}>
+        <div className={s.script}>
+          <h2>Script{saveMsg && <span className={s.sm}>{saveMsg}</span>}</h2>
             <div>
               <div style={{ border: '1px solid rgba(17,17,17,.1)', borderRadius: 8, background: '#fff', padding: '4px 12px' }}>
                 <MarkdownEditor value={bodyDraft} onChange={bodyChanged} breaks />
@@ -191,42 +208,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
               style={{ font: "600 13px 'Inter Tight', sans-serif", color: '#c0392b', background: 'transparent', border: '1px solid rgba(192,57,43,.3)', borderRadius: 7, padding: '10px 18px', cursor: 'pointer', marginTop: 12 }}
             >Delete</button>
             </details>
-          </div>
-        ) : (
-          <div style={{ padding: '20px 28px 28px' }}>
-            {commentsLoading ? (
-              <div style={{ font: "500 13px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)' }}>Loading…</div>
-            ) : comments.length === 0 ? (
-              <div style={{ font: "500 13px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)' }}>No notes yet.</div>
-            ) : (
-              comments.map((c) => (
-                <div key={c.id} style={{ padding: '10px 0', borderTop: '1px solid rgba(17,17,17,.07)', opacity: c.resolved ? 0.45 : 1 }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
-                    <span style={{ font: "600 11px 'Inter Tight', sans-serif", color: /agent|^ai$/i.test(c.author) ? '#9a7a2e' : '#111' }}>{c.author}</span>
-                    {c.video_timestamp_seconds != null && (
-                      <button onClick={() => { if (videoRef.current) videoRef.current.currentTime = c.video_timestamp_seconds!; }}
-                        style={{ font: "600 10px 'Inter Tight', sans-serif", color: '#9a7a2e', background: 'rgba(154,122,46,.1)', padding: '2px 7px', borderRadius: 20, border: 'none', cursor: 'pointer' }}>
-                        {Math.floor(c.video_timestamp_seconds)}s
-                      </button>
-                    )}
-                    <span style={{ flex: 1 }} />
-                    <button onClick={() => setResolved(c.id, !c.resolved)} style={{ font: "600 11px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.5)', background: 'none', border: 'none', cursor: 'pointer' }}>{c.resolved ? 'Reopen' : 'Resolve'}</button>
-                    <button onClick={() => deleteComment(c.id)} style={{ font: "600 11px 'Inter Tight', sans-serif", color: 'rgba(192,57,43,.55)', background: 'none', border: 'none', cursor: 'pointer' }}>Delete</button>
-                  </div>
-                  <div style={{ font: "500 14px 'Inter Tight', sans-serif", color: '#111', whiteSpace: 'pre-wrap' }}>{c.body}</div>
-                </div>
-              ))
-            )}
-            <div style={{ borderTop: '1px solid rgba(17,17,17,.08)', paddingTop: 14, marginTop: 8 }}>
-              <textarea ref={noteRef} value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)} placeholder="What needs changing…" style={{ ...fieldStyle, minHeight: 70, resize: 'vertical', marginBottom: 8 }} />
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <input value={commentTs} onChange={(e) => setCommentTs(e.target.value)} placeholder={videoLink ? 'Uses the video time' : 'Seconds (optional)'} style={{ ...fieldStyle, flex: '0 0 140px', width: 140 }} />
-                <span style={{ flex: 1 }} />
-                <button onClick={submitComment} disabled={postingComment} style={{ font: "600 13px 'Inter Tight', sans-serif", color: '#fff', background: '#111', border: 'none', borderRadius: 7, padding: '10px 18px', cursor: 'pointer', opacity: postingComment ? 0.6 : 1 }}>{postingComment ? 'Saving…' : 'Add note'}</button>
-              </div>
-            </div>
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );

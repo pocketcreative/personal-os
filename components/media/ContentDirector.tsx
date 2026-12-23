@@ -1,9 +1,9 @@
 'use client';
-import { useMemo, useRef, useState } from 'react';
+import { Children, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DndContext, MouseSensor, TouchSensor, pointerWithin, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
-import type { DragEndEvent } from '@dnd-kit/core';
+import type { CollisionDetection, DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import ShareControl from '@/components/shares/ShareControl';
@@ -31,6 +31,14 @@ const SHOW_ALL: ColumnId[] = ['edit', 'review'];
 // One card on the board: a video, or all the shorts cut from one long video.
 interface Entry { id: string; href: string; code: string; title: string; place: Place; type: ContentItemType; item?: ContentItem; text: string }
 
+// Whatever the pointer is on. Cards scrolled out of sight keep their place on the
+// page, so nothing counts unless the pointer is inside a column.
+const underPointer: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  const col = hits.find((h) => COLUMNS.some((c) => c.id === h.id));
+  return col ? hits : [];
+};
+
 function BoardCard({ e, justDragged }: { e: Entry; justDragged: React.RefObject<boolean> }) {
   const router = useRouter();
   const canDrag = !!e.item && !['sched', 'posted', 'arch'].includes(e.place.col);
@@ -57,21 +65,26 @@ function Column({ id, label, entries, open, onOpen, children, justDragged }: {
   id: ColumnId; label: string; entries: Entry[]; open: boolean; onOpen: () => void; children?: React.ReactNode; justDragged: React.RefObject<boolean>;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
+  const empty = entries.length === 0 && Children.toArray(children).length === 0;
   const long = entries.length > SHOW && !SHOW_ALL.includes(id);
   const shown = open || !long ? entries : entries.slice(0, SHOW);
   const [tip, setTip] = useState(false);
   return (
-    <section ref={setNodeRef} aria-label={label} className={`${s.col} ${isOver ? s.over : ''} ${entries.length || children ? '' : s.empty}`}>
+    <section ref={setNodeRef} aria-label={label} className={`${s.col} ${isOver ? s.over : ''} ${empty ? s.empty : ''}`}>
+      <div className={s.colhead}>
       <h2>{label}{entries.length > 0 && <span>{entries.length}</span>}
         {id === 'ready' && <> <button type="button" className={s.info} aria-label="How the order works" aria-expanded={tip} onClick={() => setTip(!tip)}>i</button></>}
       </h2>
       {tip && <div className={s.sm}>Put a card here and the agent edits it. The top one goes first. Drag to change the order.</div>}
       {children}
-      {entries.length === 0 && <span className={s.sm}>None</span>}
+      </div>
+      {empty && <span className={s.none}>None</span>}
+      {entries.length > 0 && <div className={s.list}>
       <SortableContext items={shown.map((e) => e.id)} strategy={verticalListSortingStrategy}>
         {shown.map((e) => <BoardCard key={e.id} e={e} justDragged={justDragged} />)}
       </SortableContext>
       {long && <button type="button" className={s.more} onClick={onOpen}>{open ? 'Show less' : `Show all ${entries.length}`}</button>}
+      </div>}
     </section>
   );
 }
@@ -215,6 +228,7 @@ export default function ContentDirector() {
   return (
     <div className={s.wrap}>
       <div className={s.panel}>
+        <div className={s.top}>
         <div className={s.head}>
           <h1>Content Director</h1>
           <button type="button" className={s.info} aria-label="How to use Content Director" aria-expanded={tip} onClick={() => setTip(!tip)}>i</button>
@@ -228,28 +242,29 @@ export default function ContentDirector() {
                 <li><b>Say yes.</b> Check the post text and date. Nothing goes out before that.</li>
                 <li><b>Make shorts.</b> Open any long video and tap <b>Make shorts</b>.</li>
               </ol>
-              <span><b>Blue border</b> means it&rsquo;s your turn. Tap <b>Your turn</b> to see only those.</span>
+              <span>A <b>blue dot</b> means it&rsquo;s your turn. Tap <b>Your turn</b> to see only those.</span>
               <span>For now, tell Jarvis &ldquo;start&rdquo; in chat to get the waiting cards edited.</span>
               <button type="button" className={s.lkb} style={{ justifySelf: 'start' }} onClick={() => setTip(false)}>Close</button>
             </div>
           )}
         </div>
+        {!loading && <div className={s.goal}>{postedLine(items, now)}</div>}
+        </div>
         <div className={s.bar}>
           <div className={s.filt} role="group" aria-label="Show">
             {FILTERS.map((f) => (
               <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => choose(f.id)}>
-                {f.label}{f.id === 'TURN' && turns > 0 ? ` ${turns}` : ''}
+                {f.label}{f.id === 'TURN' && turns > 0 && <>{' '}<b>{turns}</b></>}
               </button>
             ))}
           </div>
           <input type="search" className={s.field} value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search titles and scripts" aria-label="Search titles and scripts" />
           <ShareControl type="cms" align="right" />
         </div>
-        {!loading && <div className={s.goal}>{postedLine(items, now)}</div>}
         {adding && <AddForm key={adding} mode={adding} onClose={() => setAdding(null)} onAdd={add} />}
 
         {loading ? <span className={s.sm}>Loading…</span> : filter === 'lts' ? (
-          <div>
+          <div className={s.sheet}>
             {groups.map((g) => {
               const n = splitName(g.source);
               const clips = g.clips.filter((c) => !q || `${c.name} ${c.body_md}`.toLowerCase().includes(q));
@@ -258,7 +273,7 @@ export default function ContentDirector() {
             {shown.some((e) => e.item) && <div className={s.grp}><h2>Not from a long video</h2><ClipRows clips={shown.flatMap((e) => e.item ?? [])} now={now} /></div>}
           </div>
         ) : q && shown.length === 0 ? <span className={s.sm}>No matches</span> : (
-          <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={() => { justDragged.current = true; }} onDragEnd={dropped} onDragCancel={() => { justDragged.current = false; }}>
+          <DndContext sensors={sensors} collisionDetection={underPointer} onDragStart={() => { justDragged.current = true; }} onDragEnd={dropped} onDragCancel={() => { justDragged.current = false; }}>
             <div className={s.board}>
               {COLUMNS.map((c) => (
                 <Column
@@ -273,9 +288,8 @@ export default function ContentDirector() {
             </div>
           </DndContext>
         )}
-        <div style={{ borderTop: '1px solid #dcd9cf', paddingTop: 18 }}>
-          <b>Calendar</b>
-          <CalendarGrid items={items} loading={loading} updateItem={updateItem} />
+        <div className={s.cal}>
+          <CalendarGrid items={items} loading={loading} updateItem={updateItem} title="Calendar" />
         </div>
       </div>
       {toast && <div className={s.toast} role="status">{toast.text}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}</div>}

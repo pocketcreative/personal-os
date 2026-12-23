@@ -12,7 +12,7 @@ import s from './director.module.css';
 
 type Update = (id: string, patch: Partial<ContentItem>) => Promise<ContentItem | null>;
 interface Props {
-  item: ContentItem; all: ContentItem[]; onUpdate: Update; openNotes: number; draftingNote: boolean; onWriteNote: () => void;
+  item: ContentItem; all: ContentItem[]; onUpdate: Update; openNotes: number; draftingNote: boolean;
   onAdd: (type: ContentItemType, name: string, extra?: NewItem) => Promise<ContentItem | null>;
 }
 
@@ -27,7 +27,7 @@ async function videoProblem(link: string): Promise<string | null> {
 }
 
 // The one or two things this card needs next. Everything else sits under More details.
-export default function CardActions({ item, all, onUpdate, openNotes, draftingNote, onWriteNote, onAdd }: Props) {
+export default function CardActions({ item, all, onUpdate, openNotes, draftingNote, onAdd }: Props) {
   const router = useRouter();
   const now = sgNow();
   const today = now.slice(0, 10);
@@ -60,7 +60,7 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
 
   return (
     <div className={s.act}>
-      <div><b>{COLUMNS.find((c) => c.id === col)!.label}</b> <span className={place.bad ? s.err : s.sm}>{place.line}</span></div>
+      <div className={s.state}><b>{COLUMNS.find((c) => c.id === col)!.label}</b> <span className={place.bad ? s.err : s.sm}>{place.line}</span></div>
 
       {col === 'script' && <div><button type="button" className={s.b1} disabled={busy} onClick={() => move('film')}>Script done, move to Filming</button></div>}
 
@@ -77,10 +77,7 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
         </>
       ) : (
         <>
-          <div className={s.row}>
-            <button type="button" className={s.b1} disabled={busy} onClick={approve}>Approve</button>
-            <button type="button" className={s.b2} onClick={onWriteNote}>Write a note</button>
-          </div>
+          <div><button type="button" className={s.b1} disabled={busy} onClick={approve}>Approve</button></div>
           <span className={s.sm}>{left > 0 ? `${left} more to review. ` : ''}Approve never posts anything.</span>
         </>
       ))}
@@ -92,8 +89,8 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
       {item.type === 'lf' && ['cap', 'sched', 'posted', 'arch'].includes(col) && <MakeShorts item={item} all={all} onAdd={onAdd} />}
 
       {moves.length > 0 && !['posted', 'arch'].includes(col) && !(item.stage === 'Scheduled' && place.line.startsWith('Booked')) && (
-        <label className={s.row}><span className={s.sm}>Move it to</span>
-          <select className={s.field} style={{ width: 'auto' }} value="" disabled={busy} onChange={(e) => move(e.target.value as ColumnId)}>
+        <label className={s.foot}><span className={s.sm}>Move it to</span>
+          <select className={s.field} value="" disabled={busy} onChange={(e) => move(e.target.value as ColumnId)}>
             <option value="" disabled>Choose</option>
             {moves.map((m) => <option key={m} value={m}>{COLUMNS.find((c) => c.id === m)!.label}</option>)}
           </select>
@@ -209,7 +206,7 @@ function PostPanel({ item, all, now, busy, onUpdate, onSave }: { item: ContentIt
         <label className={s.lab}>Time (Singapore)<input type="time" className={s.field} value={time} onChange={(e) => setTime(e.target.value)} /></label>
       </div>
       {clash.length > 0 && <span className={s.sm}>Also on that day: {clash.map((c) => splitName(c).code || c.name).join(', ')}</span>}
-      {problem ? <span className={s.sm}>{problem}</span> : <span>The video above and this text go to Instagram and Facebook.</span>}
+      {problem ? <span className={s.sm}>{problem}</span> : <span>This video and text go to Instagram and Facebook.</span>}
       <div>
         <button type="button" className={s.b1} disabled={busy || !!problem} onClick={async () => {
           if (timer.current) clearTimeout(timer.current);
@@ -260,7 +257,7 @@ function MakeShorts({ item, all, onAdd }: { item: ContentItem; all: ContentItem[
   const { code } = splitName(item);
   const asked = clips.some((c) => c.stage === 'Draft Clips' && c.status === 'not started');
   return (
-    <div className={s.row} style={{ borderTop: '1px solid #dcd9cf', paddingTop: 12 }}>
+    <div className={s.row} style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
       <span>{asked ? 'Waiting for the agent to find the best parts.' : 'Make shorts from this?'}</span>
       {!asked && <button type="button" className={s.b2} disabled={busy} onClick={async () => {
         setBusy(true); setErr(false);
