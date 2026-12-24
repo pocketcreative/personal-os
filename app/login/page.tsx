@@ -36,9 +36,16 @@ export default function Login() {
     <div className="mx-auto mt-24 max-w-sm">
       <Panel title="Access">
         <form onSubmit={submit} className="flex flex-col gap-3">
+          {/* Only here so the browser can save the login. The server checks the password alone. */}
           <input
-            type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password" autoFocus
+            type="email" name="username" autoComplete="username" placeholder="Email" aria-label="Email" autoFocus
+            className="rounded border bg-transparent p-2"
+            style={{ borderColor: 'var(--ink-2)' }}
+          />
+          <input
+            type="password" name="password" autoComplete="current-password" aria-label="Password"
+            value={password} onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
             className="rounded border bg-transparent p-2"
             style={{ borderColor: 'var(--ink-2)' }}
           />
