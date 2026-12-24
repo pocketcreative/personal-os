@@ -225,7 +225,7 @@ export default function CaptureBox() {
   if (pathname.startsWith('/share/') || pathname.startsWith('/boards/')) return null;
 
   return (
-    <div style={{ position: 'fixed', bottom: 20, right: 20, zIndex: 50 }}>
+    <div data-capture style={{ position: 'fixed', bottom: 20, right: 20, zIndex: 50 }}>
       <style>{`@keyframes ac-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }`}</style>
       {open && (
         <>

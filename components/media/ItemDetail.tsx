@@ -3,6 +3,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useContentItems, type NewItem } from '@/lib/useContentItems';
 import { useContentItemComments } from '@/lib/useContentItemComments';
 import { finishedClipLink } from '@/lib/clipVideo';
@@ -35,11 +36,13 @@ export default function ItemDetail({ id }: { id: string }) {
   const router = useRouter();
   const { items, loading, addItem, updateItem, deleteItem } = useContentItems();
   const item = items.find((i) => i.id === id) ?? null;
+  const [deleting, setDeleting] = useState(false);
 
   if (loading) return <div style={{ padding: 40, font: "500 13px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)' }}>Loading…</div>;
+  if (!item && deleting) return <div className={s.page}><span className={s.sm}>Deleting…</span></div>;
   if (!item) return <div style={{ padding: 40, font: "500 13px 'Inter Tight', sans-serif", color: 'rgba(17,17,17,.4)' }}>Item not found. <Link href="/media">Back to all videos</Link></div>;
 
-  return <ItemDetailInner key={item.id} item={item} allItems={items} onUpdate={updateItem} onAdd={addItem} onDelete={async () => { await deleteItem(item.id); router.push('/media'); }} />;
+  return <ItemDetailInner key={item.id} item={item} allItems={items} onUpdate={updateItem} onAdd={addItem} onDelete={async () => { setDeleting(true); const ok = await deleteItem(item.id); if (!ok) { setDeleting(false); alert('That didn’t delete. Please try again.'); } return ok; }} />;
 }
 
 function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
@@ -47,8 +50,9 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
   allItems: ContentItem[];
   onUpdate: (id: string, patch: Partial<ContentItem>) => Promise<ContentItem | null>;
   onAdd: (type: ContentItemType, name: string, extra?: NewItem) => Promise<ContentItem | null>;
-  onDelete: () => void;
+  onDelete: () => Promise<boolean>;
 }) {
+  const router = useRouter();
   const [name, setName] = useState(item.name);
   const [bodyDraft, setBodyDraft] = useState(item.body_md);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
@@ -83,7 +87,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
     setPostingComment(true);
     const ok = await addComment(body, noteAt);
     setPostingComment(false);
-    if (ok) { setCommentDraft(''); setNoteAt(null); }
+    if (ok) { setCommentDraft(''); setNoteAt(null); setNoting(false); }
   }
 
   // The clip itself wins. reference_video often holds a plain text note, which
@@ -94,8 +98,10 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
   const col = placeOf(item, sgNow()).col;
   const youtube = videoLink ? null : youtubeEmbed(item.posted_footage);
   const wide = !!youtube || item.type === 'lf' || item.type === 'vsl';
-  // Fast review: one video after another in the dark, with keys.
+  // Fast review: one video after another, with keys.
   const reviewing = useSearchParams().get('review') === '1' && col === 'review';
+  // On a phone the note box only shows while he writes, and the video shrinks so both fit above the keyboard.
+  const [noting, setNoting] = useState(false);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
     if (!reviewing) return;
@@ -110,10 +116,15 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [reviewing]);
+  function writeNote() {
+    videoRef.current?.pause();
+    flushSync(() => setNoting(true)); // iOS only opens the keyboard if the box is focused inside the tap
+    noteRef.current?.focus();
+  }
   const clock = (n: number) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
 
   return (
-    <div className={s.page} data-review={reviewing || undefined}>
+    <div className={s.page} data-review={reviewing || undefined} data-noting={noting || undefined}>
       {reviewing ? (
         <div className={s.rtop}>
           <Link href="/media" className={s.crumb}>← Stop reviewing</Link>
@@ -139,7 +150,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
                 <iframe src={youtube} title={item.name} allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" style={{ width: '100%', aspectRatio: '16 / 9', border: 0, borderRadius: 12, background: '#111', display: 'block' }} />
               ) : (
                 <>
-                  <video ref={videoRef} src={`${streamSrc(videoLink!)}?small=1`} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: '78vh', borderRadius: 12, background: '#111', display: 'block' }} />
+                  <video ref={videoRef} src={`${streamSrc(videoLink!)}?small=1`} controls playsInline preload="metadata" className={`${s.vid} ${wide ? s.vidWide : ''}`} />
                   <a href={driveViewUrl(videoLink!)} target="_blank" rel="noopener noreferrer" className={s.crumb} style={{ display: 'inline-block', marginTop: 12 }}>Open in Google Drive</a>
                 </>
               )}
@@ -150,10 +161,11 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
               <a href={item.raw_footage} target="_blank" rel="noopener noreferrer" className={s.lkb}>{col === 'review' ? 'Watch it in Google Drive' : 'Open the video folder'}</a>
             )}
             <CardActions
-              item={item} all={allItems} onUpdate={onUpdate} onAdd={onAdd} reviewing={reviewing}
+              item={item} all={allItems} onUpdate={onUpdate} onAdd={onAdd} reviewing={reviewing} onDelete={onDelete} onNote={writeNote}
               openNotes={comments.filter((c) => !c.resolved).length} draftingNote={!!commentDraft.trim()}
             />
             <section aria-label="Notes" className={s.notes}>
+              <div className={s.writer}>
               <label className={s.lab}>
                 <span>Notes{noteAt != null && <span className={s.at}> at {clock(noteAt)}</span>}</span>
                 <textarea
@@ -171,9 +183,13 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
                 />
                 {videoLink && <span className={s.sm}>The time in the video is added for you.</span>}
               </label>
-              <div><button type="button" className={s.b2} onClick={submitComment} disabled={postingComment || !commentDraft.trim()}>{postingComment ? 'Saving…' : 'Add note'}</button></div>
+              <div className={s.save}>
+                <button type="button" className={s.b2} onClick={submitComment} disabled={postingComment || !commentDraft.trim()}>{postingComment ? 'Saving…' : 'Save note'}</button>
+                {noting && <button type="button" className={`${s.lkb} ${s.noteb}`} onClick={() => { setNoting(false); setCommentDraft(''); setNoteAt(null); }}>Cancel</button>}
+              </div>
+              </div>
               <div>
-                {commentsLoading ? <span className={s.sm}>Loading…</span> : comments.length === 0 ? <span className={s.sm}>No notes yet.</span> : comments.map((c) => (
+                {commentsLoading ? <span className={s.sm}>Loading…</span> : comments.length === 0 ? <span className={`${s.sm} ${s.hint}`}>No notes yet.</span> : comments.map((c) => (
                   <div key={c.id} className={`${s.note} ${c.resolved ? s.fixed : ''}`}>
                     <div>
                       {c.video_timestamp_seconds != null && (
@@ -231,7 +247,7 @@ function ItemDetailInner({ item, allItems, onUpdate, onAdd, onDelete }: {
 
             {item.type !== 'other' && <Link href={`/media/templates/${item.type}`} style={{ font: "600 12px 'Inter Tight', sans-serif", color: '#024ADD', display: 'block' }}>Edit the {CONTENT_ITEM_TYPE_LABELS[item.type]} template</Link>}
             <button
-              onClick={() => { if (confirm(`Delete "${item.name}"? This can't be undone.`)) onDelete(); }}
+              onClick={async () => { if (confirm(`Delete "${item.name}"? This can't be undone.`) && await onDelete()) router.push('/media'); }}
               style={{ font: "600 13px 'Inter Tight', sans-serif", color: '#c0392b', background: 'transparent', border: '1px solid rgba(192,57,43,.3)', borderRadius: 7, padding: '10px 18px', cursor: 'pointer', marginTop: 12 }}
             >Delete</button>
             </details>

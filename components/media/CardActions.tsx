@@ -13,6 +13,7 @@ import s from './director.module.css';
 type Update = (id: string, patch: Partial<ContentItem>) => Promise<ContentItem | null>;
 interface Props {
   item: ContentItem; all: ContentItem[]; onUpdate: Update; openNotes: number; draftingNote: boolean; reviewing?: boolean;
+  onDelete: () => Promise<boolean>; onNote: () => void;
   onAdd: (type: ContentItemType, name: string, extra?: NewItem) => Promise<ContentItem | null>;
 }
 
@@ -27,12 +28,12 @@ async function videoProblem(link: string): Promise<string | null> {
 }
 
 // The last video he dealt with in fast review, so a wrong key can be undone from the next one.
-interface Done { id: string; code: string; what: string; undo: Partial<ContentItem> }
+interface Done { id: string; code: string; what: string; undo?: Partial<ContentItem> }
 let lastDone: Done | null = null;
 function rememberDone(d: Done | null) { lastDone = d; }
 
 // The one or two things this card needs next. Everything else sits under More details.
-export default function CardActions({ item, all, onUpdate, openNotes, draftingNote, reviewing, onAdd }: Props) {
+export default function CardActions({ item, all, onUpdate, openNotes, draftingNote, reviewing, onAdd, onDelete, onNote }: Props) {
   const router = useRouter();
   const now = sgNow();
   const today = now.slice(0, 10);
@@ -55,8 +56,8 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
   }
   // The next one in line, worked out before this card leaves it.
   const upNext = reviewing ? nextToReview(reviewQueue(all, now), item.id) : null;
-  function forward(what?: string) {
-    rememberDone(what ? { id: item.id, code: splitName(item).code, what, undo: { stage: item.stage, status: item.status, agent_note: item.agent_note } } : null);
+  function forward(what?: string, undoable = true) {
+    rememberDone(what ? { id: item.id, code: splitName(item).code, what, undo: undoable ? { stage: item.stage, status: item.status, agent_note: item.agent_note } : undefined } : null);
     router.push(upNext ? `/media/item/${upNext.id}?review=1` : '/media');
   }
   async function approve() {
@@ -64,6 +65,15 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
     const saved = await run(approvePatch(item, today), 'Approved.');
     if (saved && reviewing) forward('approved');
     else if (saved && item.type !== 'lf' && next) router.push(`/media/item/${next.id}`);
+  }
+
+  async function remove() {
+    if (!confirm(`Delete "${item.name}"?\n\nIt comes off the board for good. The video stays in Google Drive.`)) return;
+    setBusy(true); setMsg(null);
+    const gone = await onDelete();
+    setBusy(false);
+    if (!gone) return;
+    if (reviewing) forward('deleted', false); else router.push('/media');
   }
 
   const canApprove = !!reviewing && !busy && openNotes === 0 && !draftingNote;
@@ -98,15 +108,21 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
       {col === 'review' && (openNotes > 0 || draftingNote ? (
         <>
           <span>{openNotes > 0 ? `${openNotes} ${openNotes === 1 ? 'note' : 'notes'} to fix.` : 'Finish your note below, then add it.'} Approve comes back when there are no open notes.</span>
-          {openNotes > 0 && <div><button type="button" className={s.b1} disabled={busy || draftingNote} onClick={() => run({ status: 'In Progress', agent_note: 'Fixing your notes' }, 'Notes sent. It’s back in Agent editing.').then((r) => { if (r && reviewing) forward('sent back with your notes'); })}>Send notes to agent</button></div>}
+          {openNotes > 0 && <div className={s.row}><button type="button" className={s.b1} disabled={busy || draftingNote} onClick={() => run({ status: 'In Progress', agent_note: 'Fixing your notes' }, 'Notes sent. It’s back in Agent editing.').then((r) => { if (r && reviewing) forward('sent back with your notes'); })}>Send notes to agent</button>
+            <button type="button" className={`${s.b2} ${s.noteb}`} disabled={busy} onClick={onNote}>Add note</button>
+            {reviewing && <button type="button" className={s.b2} disabled={busy || draftingNote} onClick={() => forward()}>Skip</button>}
+            <button type="button" className={`${s.b2} ${s.del}`} disabled={busy} onClick={remove}>Delete</button>
+          </div>}
         </>
       ) : (
         <>
           <div className={s.row}>
             <button type="button" className={s.b1} disabled={busy} onClick={approve}>Approve</button>
+            <button type="button" className={`${s.b2} ${s.noteb}`} disabled={busy} onClick={onNote}>Add note</button>
             {reviewing && <button type="button" className={s.b2} disabled={busy} onClick={() => forward()}>Skip</button>}
+            <button type="button" className={`${s.b2} ${s.del}`} disabled={busy} onClick={remove}>Delete</button>
           </div>
-          <span className={s.sm}>{!reviewing && left > 0 ? `${left} more to review. ` : ''}Approve never posts anything.</span>
+          <span className={`${s.sm} ${s.hint}`}>{!reviewing && left > 0 ? `${left} more to review. ` : ''}Approve never posts anything.</span>
         </>
       ))}
 
@@ -126,7 +142,7 @@ export default function CardActions({ item, all, onUpdate, openNotes, draftingNo
       )}
       {reviewing && lastDone && lastDone.id !== item.id && (
         <div className={s.sm} role="status">{lastDone.code} {lastDone.what}.{' '}
-          <button type="button" className={s.lkb} disabled={busy} onClick={async () => { const d = lastDone!; if (await onUpdate(d.id, d.undo)) { rememberDone(null); router.push(`/media/item/${d.id}?review=1`); } }}>Undo</button>
+          {lastDone.undo && <button type="button" className={s.lkb} disabled={busy} onClick={async () => { const d = lastDone!; if (await onUpdate(d.id, d.undo!)) { rememberDone(null); router.push(`/media/item/${d.id}?review=1`); } }}>Undo</button>}
         </div>
       )}
       {msg && (
