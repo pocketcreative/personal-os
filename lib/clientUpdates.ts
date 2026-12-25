@@ -18,9 +18,9 @@ export interface ClientUpdate {
 const doc = (id: string) => `https://docs.google.com/document/d/${id}/edit`;
 
 export const GHL_TEMPLATE = {
-  version: '17',
-  date: '2026-12-25',
-  url: 'https://affiliates.gohighlevel.com/?fp_ref=30daysbonustrial&share=CuTWhiW6gXCpsjYEExge',
+  version: '18',
+  date: '2026-12-26',
+  url: 'https://affiliates.gohighlevel.com/?fp_ref=30daysbonustrial&share=UFo1l5Qzlnn7NRzysGlW',
 };
 
 // One change inside a workflow the client already filled in. Tested 25 Dec 2026
