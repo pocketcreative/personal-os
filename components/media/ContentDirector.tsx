@@ -1,5 +1,5 @@
 'use client';
-import { Children, useMemo, useRef, useState } from 'react';
+import { Children, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DndContext, MouseSensor, TouchSensor, pointerWithin, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
@@ -45,7 +45,7 @@ function BoardCard({ e, justDragged }: { e: Entry; justDragged: React.RefObject<
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: e.id, disabled: { draggable: !canDrag } });
   return (
     <a
-      ref={setNodeRef} href={e.href} draggable={false} {...attributes} {...(canDrag ? listeners : {})} role="link"
+      ref={setNodeRef} href={e.href} draggable={false} data-drag={isDragging || undefined} {...attributes} {...(canDrag ? listeners : {})} role="link"
       className={`${s.card} ${e.place.bad ? s.bad : e.place.yours ? s.yours : ''}`}
       style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.45 : 1, touchAction: 'manipulation' }}
       onClick={(ev) => {
@@ -70,7 +70,7 @@ function Column({ id, label, entries, open, onOpen, children, justDragged }: {
   const shown = open || !long ? entries : entries.slice(0, SHOW);
   const [tip, setTip] = useState(false);
   return (
-    <section ref={setNodeRef} aria-label={label} className={`${s.col} ${isOver ? s.over : ''} ${empty ? s.empty : ''}`}>
+    <section ref={setNodeRef} data-col={id} aria-label={label} className={`${s.col} ${isOver ? s.over : ''} ${empty ? s.empty : ''}`}>
       <div className={s.colhead}>
       <h2>{label}{entries.length > 0 && <span>{entries.length}</span>}
         {id === 'ready' && <> <button type="button" className={s.info} aria-label="How the order works" aria-expanded={tip} onClick={() => setTip(!tip)}>i</button></>}
@@ -148,10 +148,20 @@ export default function ContentDirector() {
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const justDragged = useRef(false);
+  const board = useRef<HTMLDivElement>(null);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
   );
+
+  // On a phone the columns sit side by side, so open on the one that needs him.
+  useEffect(() => {
+    const b = board.current;
+    const col = b?.querySelector<HTMLElement>('[data-col=review]');
+    if (b && col?.offsetWidth && window.matchMedia('(max-width:700px)').matches) {
+      b.scrollLeft += col.getBoundingClientRect().left - b.getBoundingClientRect().left - 16;
+    }
+  }, [loading, filter]);
 
   const now = sgNow();
   const queue = reviewQueue(items, now);
@@ -276,7 +286,7 @@ export default function ContentDirector() {
           </div>
         ) : q && shown.length === 0 ? <span className={s.sm}>No matches</span> : (
           <DndContext sensors={sensors} collisionDetection={underPointer} onDragStart={() => { justDragged.current = true; }} onDragEnd={dropped} onDragCancel={() => { justDragged.current = false; }}>
-            <div className={s.board}>
+            <div className={s.board} ref={board}>
               {COLUMNS.map((c) => (
                 <Column
                   key={c.id} id={c.id} label={c.label} justDragged={justDragged}

@@ -126,7 +126,7 @@ body:has(.page[data-review]) [data-capture]{display:none!important}
 .keys kbd{font:600 12px 'Inter Tight',sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line2);border-radius:6px;padding:2px 7px;margin-right:6px}
 @media(max-width:820px){.keys{display:none}}
 @media(max-width:820px){.split,.splitWide{grid-template-columns:minmax(0,1fr);gap:22px}.watch{position:static}}
-@media(max-width:700px){.board{flex-direction:column;overflow:visible}.col,.col.empty{max-height:none;min-width:0;flex:none}.list{overflow:visible}.col.empty{display:none}.filt{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;width:100%;box-sizing:border-box}.filt button{flex:none}.head h1{font-size:28px}}
+@media(max-width:700px){.board{align-items:flex-start;margin-inline:-2vw;padding-inline:16px;scroll-padding-inline:16px;scroll-snap-type:x mandatory;scrollbar-width:none}.board:has([data-drag]){scroll-snap-type:none}.col{max-height:none;min-width:0;flex:0 0 82vw;scroll-snap-align:start}.list{overflow:visible}.col.empty{display:none}.filt{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;width:100%;box-sizing:border-box}.filt button{flex:none}.head h1{font-size:28px}}
 @media(max-width:820px){
 .page[data-review]{width:auto;padding:8px 16px 40px}
 .page[data-review] .name{font-size:16px;line-height:1.3}
