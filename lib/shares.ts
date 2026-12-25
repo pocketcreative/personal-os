@@ -1,5 +1,6 @@
 // Pure helpers for view-only share links. SERVER ONLY (uses node:crypto);
 // client components may `import type` from here, never import values.
+import { GHL_TEMPLATE, buildClientUpdates, skillName } from '@/lib/clientUpdates';
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { filterForAudience } from '@/lib/sopMarkdown';
 import { parseScene } from '@/lib/boardScene';
@@ -280,14 +281,17 @@ export function toSharedCms(items: ContentItem[], ideas: ContentIdea[] = []) {
 // the bundle (no content -- that comes in the zip download), so the page can
 // show what's inside before downloading. `updated` is the latest
 // version_date, not updated_at, so ticking a skill doesn't move it.
-export interface SharedBundleSkill { slug: string; version: string; version_date: string; description: string }
+export interface SharedBundleSkill { slug: string; name: string; version: string; version_date: string; description: string }
 
 export function toSharedSkillBundle(skills: { slug: string; version: string; version_date: string; content: string }[]) {
   const list: SharedBundleSkill[] = skills
-    .map((s) => ({ slug: s.slug, version: s.version, version_date: s.version_date, description: firstSentence(readDescription(s.content ?? '')) }))
+    .map((s) => ({ slug: s.slug, name: skillName(s.slug), version: s.version, version_date: s.version_date, description: firstSentence(readDescription(s.content ?? '')) }))
     .sort((a, b) => a.slug.localeCompare(b.slug));
   const updated = list.reduce((max, s) => (s.version_date > max ? s.version_date : max), '');
-  return { type: 'skill_bundle' as const, title: 'Acquire Clients Skills', updated, skills: list };
+  return {
+    type: 'skill_bundle' as const, title: 'Acquire Clients Skills', updated, skills: list,
+    ghl: GHL_TEMPLATE, updates: buildClientUpdates(skills.map((s) => ({ slug: s.slug, content: filterForAudience(s.content ?? '', 'client') }))),
+  };
 }
 
 function readDescription(content: string): string {
