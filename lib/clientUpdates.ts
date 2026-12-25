@@ -18,19 +18,30 @@ export interface ClientUpdate {
 const doc = (id: string) => `https://docs.google.com/document/d/${id}/edit`;
 
 export const GHL_TEMPLATE = {
-  version: '16',
-  date: '2026-12-24',
-  url: 'https://affiliates.gohighlevel.com/?fp_ref=30daysbonustrial&share=CG4WuuGmqu1es8iQC4cw',
+  version: '17',
+  date: '2026-12-25',
+  url: 'https://affiliates.gohighlevel.com/?fp_ref=30daysbonustrial&share=CuTWhiW6gXCpsjYEExge',
 };
 
 // One change inside a workflow the client already filled in. Tested 25 Dec 2026
 // on a published workflow: GHL only accepts edits in Draft, and leads waiting
 // inside keep their place.
-function ghlPrompt(workflow: string, change: string): string {
-  return `Update one thing in my GHL. In my workflow "${workflow}", ${change}. Don't change my messages, the waiting times or anything else. First, tell me what you will change and wait for my yes. When I say yes: if the workflow is published, set it to Draft, make the change, then publish it again. If it was already in Draft, leave it in Draft. Then read it back and tell me if all my messages are still the same.`;
+function ghlPrompt(workflow: string, change: string, keep = 'my messages'): string {
+  return `Update one thing in my GHL. In my workflow "${workflow}", ${change}. Don't change ${keep}, the waiting times or anything else. First, tell me what you will change and wait for my yes. When I say yes: if the workflow is published, set it to Draft, make the change, then publish it again. If it was already in Draft, leave it in Draft. Then read it back and tell me if everything else is still the same.`;
 }
 
 const MANUAL_UPDATES: ClientUpdate[] = [
+  {
+    id: 'ghl-17', kind: 'ghl', date: '2026-12-25',
+    title: 'Leads no longer get two questions at once',
+    summary: 'The lead magnet message now only sends the link. Your AI setter asks the first question.',
+    steps: [
+      'Copy the update prompt and paste it into Claude Code. Claude needs to be connected to your GHL (Claude Set-up Guide, Step 3).',
+      'Check what Claude says it will change, then say yes. It keeps your link and the rest of your message.',
+      'Don\'t load the GHL template again. It can replace your messages.',
+    ],
+    prompt: ghlPrompt('3. AI Reply Handling', 'in the step "Send Lead Magnet", delete the question at the end of the message and keep my link and the rest of that message exactly as they are', 'my other messages'),
+  },
   {
     id: 'sop-ai-setter-2026-12-25', kind: 'sop', date: '2026-12-25',
     title: 'AI Setter SOP: 2 new steps',

@@ -32,7 +32,7 @@ describe('buildClientUpdates', () => {
   });
   it('gives GHL updates a prompt that protects the client\'s messages', () => {
     const ghl = out.filter((u) => u.kind === 'ghl');
-    expect(ghl.every((u) => u.prompt?.includes('wait for my yes') && u.prompt.includes("Don't change my messages"))).toBe(true);
+    expect(ghl.every((u) => u.prompt?.includes('wait for my yes') && /Don't change my (other )?messages/.test(u.prompt))).toBe(true);
   });
   it('never shows an internal note to clients', () => {
     const content = "## What's new\n\n- [Internal] **26 Dec 2026:** Secret.\n- **25 Dec 2026:** Public.\n";
