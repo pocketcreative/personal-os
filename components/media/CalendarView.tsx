@@ -18,13 +18,12 @@ import {
 // against each other (nothing to compare).
 function conflictingIds(dayItems: ContentItem[]): Set<string> {
   const timed = dayItems
-    .map((it) => ({ id: it.id, lf: it.type === 'lf', minutes: timeToMinutes(it.post_time) }))
-    .filter((x): x is { id: string; lf: boolean; minutes: number } => x.minutes != null);
+    .map((it) => ({ id: it.id, minutes: timeToMinutes(it.post_time) }))
+    .filter((x): x is { id: string; minutes: number } => x.minutes != null);
   const flagged = new Set<string>();
   for (let i = 0; i < timed.length; i++) {
     for (let j = i + 1; j < timed.length; j++) {
-      // A long video goes to YouTube and a short to Instagram, so they never clash.
-      if (timed[i].lf === timed[j].lf && Math.abs(timed[i].minutes - timed[j].minutes) <= CONFLICT_WINDOW_MINUTES) {
+      if (Math.abs(timed[i].minutes - timed[j].minutes) <= CONFLICT_WINDOW_MINUTES) {
         flagged.add(timed[i].id);
         flagged.add(timed[j].id);
       }
@@ -51,12 +50,9 @@ function isoDate(d: Date): string {
 // reordering on a tiny calendar grid is a bad interaction (Brendan hasn't
 // asked for mobile drag) -- but tapping through to the item page should
 // still work there, independent of readOnly (share mode).
-function DraggableItemPill({ item, conflict, readOnly, disableDrag, codes }: { item: ContentItem; conflict: boolean; readOnly: boolean; disableDrag?: boolean; codes?: boolean }) {
-  const solid = codes && item.type === 'lf' && !conflict;
+function DraggableItemPill({ item, conflict, readOnly, disableDrag }: { item: ContentItem; conflict: boolean; readOnly: boolean; disableDrag?: boolean }) {
   const router = useRouter();
-  // A scheduled long video's date lives on YouTube. Moving it here would not move it there.
-  const locked = item.type === 'lf' && item.stage === 'Scheduled';
-  const dragDisabled = readOnly || !!disableDrag || locked;
+  const dragDisabled = readOnly || !!disableDrag;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: item.id, disabled: dragDisabled });
   const time = itemScheduledTime(item);
   return (
@@ -67,24 +63,24 @@ function DraggableItemPill({ item, conflict, readOnly, disableDrag, codes }: { i
       title={conflict ? 'Same (or near-same) time as another item this day' : undefined}
       onClick={readOnly ? undefined : () => router.push(`/media/item/${item.id}`)}
       style={{
-        opacity: isDragging ? 0.3 : 1, cursor: readOnly ? 'default' : isDragging ? 'grabbing' : disableDrag || locked ? 'pointer' : 'grab',
+        opacity: isDragging ? 0.3 : 1, cursor: readOnly ? 'default' : isDragging ? 'grabbing' : disableDrag ? 'pointer' : 'grab',
         padding: '3px 7px', borderRadius: 6,
-        background: solid ? 'var(--blue, #024ADD)' : conflict ? 'rgba(179,38,30,.08)' : 'var(--soft, rgba(2,74,221,.08))',
+        background: conflict ? 'rgba(179,38,30,.08)' : 'var(--soft, rgba(2,74,221,.08))',
         border: conflict ? '1px solid rgba(179,38,30,.35)' : '1px solid rgba(2,74,221,.15)',
         marginBottom: 3, touchAction: 'manipulation',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 5 }}>
-        <span style={{ font: "700 11.5px 'Inter Tight', sans-serif", color: solid ? '#fff' : 'var(--blue, #024ADD)' }}>
+        <span style={{ font: "700 11.5px 'Inter Tight', sans-serif", color: 'var(--blue, #024ADD)' }}>
           {splitName(item).code || item.type.toUpperCase()}
         </span>
         {time && (
-          <span style={{ font: "600 11px 'Inter Tight', sans-serif", color: solid ? '#dbe6ff' : conflict ? '#b3261e' : 'rgba(2,74,221,.7)', whiteSpace: 'nowrap' }}>
+          <span style={{ font: "600 11px 'Inter Tight', sans-serif", color: conflict ? '#b3261e' : 'rgba(2,74,221,.7)', whiteSpace: 'nowrap' }}>
             {conflict ? '⚠️ ' : ''}{time}
           </span>
         )}
       </div>
-      <span style={{ display: 'block', font: "500 12.5px 'Inter Tight', sans-serif", color: solid ? '#fff' : 'var(--ink, #111)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span style={{ display: 'block', font: "500 12.5px 'Inter Tight', sans-serif", color: 'var(--ink, #111)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {splitName(item).title}
       </span>
     </div>
@@ -118,12 +114,12 @@ function DroppableDay({ date, inMonth, children }: { date: string; inMonth: bool
 // shows "something's here" at a glance. Tapping opens the detail panel
 // below the grid instead of cramming content into the cell itself.
 function MobileDayCell({
-  date, inMonth, dayItems, flagged, selected, onSelect, codes,
+  date, inMonth, dayItems, flagged, selected, onSelect,
 }: {
-  date: string; inMonth: boolean; dayItems: ContentItem[]; flagged: Set<string>; selected: boolean; onSelect: () => void; codes?: boolean;
+  date: string; inMonth: boolean; dayItems: ContentItem[]; flagged: Set<string>; selected: boolean; onSelect: () => void;
 }) {
   const today = isoDate(new Date()) === date;
-  const maxDots = codes ? 2 : 3;
+  const maxDots = 3;
   const visible = dayItems.slice(0, maxDots);
   const extra = dayItems.length - visible.length;
   return (
@@ -144,18 +140,13 @@ function MobileDayCell({
       }}>
         {Number(date.slice(-2))}
       </span>
-      <div style={{ display: 'flex', flexDirection: codes ? 'column' : 'row', alignSelf: 'stretch', justifyContent: 'center', alignItems: 'center', gap: 2, minHeight: 5 }}>
-        {visible.map((it) => (codes ? (
-          <span key={it.id} style={{
-            font: "700 9.5px 'Inter Tight', sans-serif", letterSpacing: '-.02em', lineHeight: 1, borderRadius: 4, padding: '3px 0', width: '100%', textAlign: 'center',
-            background: it.type === 'lf' ? 'var(--blue, #024ADD)' : 'var(--soft, #e8effe)', color: it.type === 'lf' ? '#fff' : 'var(--blue, #024ADD)',
-          }}>{splitName(it).code || it.type.toUpperCase()}</span>
-        ) : (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 2, minHeight: 5 }}>
+        {visible.map((it) => (
           <span key={it.id} style={{
             width: 5, height: 5, borderRadius: '50%',
             background: flagged.has(it.id) ? '#b3261e' : 'var(--blue, #024ADD)',
           }} />
-        )))}
+        ))}
         {extra > 0 && (
           <span style={{ font: "700 7px 'Inter Tight', sans-serif", color: 'rgba(2,74,221,.7)', lineHeight: 1 }}>+{extra}</span>
         )}
@@ -183,10 +174,9 @@ export default function CalendarView() {
   return <CalendarGrid {...list} />;
 }
 
-// month ("2027-01"): show only that month, with no month buttons of its own.
-export function CalendarGrid({ items, loading, updateItem, month }: Pick<ReturnType<typeof useContentItems>, 'items' | 'loading' | 'updateItem'> & { month?: string }) {
+export function CalendarGrid({ items, loading, updateItem, title }: Pick<ReturnType<typeof useContentItems>, 'items' | 'loading' | 'updateItem'> & { title?: string }) {
   const share = useShareContext();
-  const [cursor, setCursor] = useState(() => (month ? new Date(`${month}-01T00:00:00`) : new Date()));
+  const [cursor, setCursor] = useState(() => new Date());
   // Mobile day-detail selection -- defaults to today when today falls in
   // the month being viewed, otherwise no day is pre-opened. Resets whenever
   // the viewed month changes (prev/next/Today), so the panel never shows a
@@ -237,15 +227,16 @@ export function CalendarGrid({ items, loading, updateItem, month }: Pick<ReturnT
 
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-      <div style={{ padding: month ? 0 : '0 clamp(14px, 3vw, 44px) 8px' }}>
-        {!month && <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+      <div style={{ padding: '0 clamp(14px, 3vw, 44px) 8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+          {title && <h2 style={{ margin: 0, flex: 1, font: "700 17px 'Inter Tight', sans-serif", letterSpacing: '-.015em' }}>{title}</h2>}
           <button type="button" onClick={() => setCursor(new Date())} style={{ ...navButton, width: 'auto', padding: '0 14px' }}>Today</button>
           <button type="button" aria-label="Month before" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} style={navButton}><Chevron left /></button>
           <div aria-live="polite" style={{ font: "600 15px 'Inter Tight', sans-serif", color: 'var(--ink, #111)', minWidth: 132, textAlign: 'center' }}>
             {cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
           </div>
           <button type="button" aria-label="Month after" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} style={navButton}><Chevron /></button>
-        </div>}
+        </div>
 
         {loading ? (
           <div style={{ font: "500 13px 'Inter Tight', sans-serif", color: 'var(--mute, #5d5b54)', padding: '20px 0' }}>Loading…</div>
@@ -253,19 +244,19 @@ export function CalendarGrid({ items, loading, updateItem, month }: Pick<ReturnT
           <>
             {/* Month grid: desktop only (see .calendar-grid in globals.css). */}
             <div className="calendar-grid">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6, marginBottom: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 6 }}>
                 {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
                   <div key={d} style={{ font: "600 12.5px 'Inter Tight', sans-serif", color: 'var(--mute, #5d5b54)', textAlign: 'center' }}>{d}</div>
                 ))}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
                 {days.map(({ date, inMonth }) => {
                   const key = isoDate(date);
                   const dayItems = byDate.get(key) ?? [];
                   const flagged = conflictingIds(dayItems);
                   return (
                     <DroppableDay key={key} date={key} inMonth={inMonth}>
-                      {dayItems.map((it) => <DraggableItemPill key={it.id} item={it} conflict={flagged.has(it.id)} readOnly={!!share} codes={!!month} />)}
+                      {dayItems.map((it) => <DraggableItemPill key={it.id} item={it} conflict={flagged.has(it.id)} readOnly={!!share} />)}
                     </DroppableDay>
                   );
                 })}
@@ -279,12 +270,12 @@ export function CalendarGrid({ items, loading, updateItem, month }: Pick<ReturnT
                 tiny cells is a bad interaction; tap a day to see/open what's
                 on it instead, which works everywhere including share. */}
             <div className="calendar-agenda">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4, marginBottom: 4 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 4 }}>
                 {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
                   <div key={i} style={{ font: "700 9px 'Inter Tight', sans-serif", color: 'var(--mute, #5d5b54)', textTransform: 'uppercase', textAlign: 'center' }}>{d}</div>
                 ))}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
                 {days.map(({ date, inMonth }) => {
                   const key = isoDate(date);
                   const dayItems = byDate.get(key) ?? [];
@@ -297,7 +288,6 @@ export function CalendarGrid({ items, loading, updateItem, month }: Pick<ReturnT
                       dayItems={dayItems}
                       flagged={flagged}
                       selected={selectedDate === key}
-                      codes={!!month}
                       onSelect={() => setSelectedDate(selectedDate === key ? null : key)}
                     />
                   );
@@ -318,7 +308,7 @@ export function CalendarGrid({ items, loading, updateItem, month }: Pick<ReturnT
                       const dayItems = byDate.get(selectedDate) ?? [];
                       const flagged = conflictingIds(dayItems);
                       return dayItems.map((it) => (
-                        <DraggableItemPill key={it.id} item={it} conflict={flagged.has(it.id)} readOnly={!!share} disableDrag codes={!!month} />
+                        <DraggableItemPill key={it.id} item={it} conflict={flagged.has(it.id)} readOnly={!!share} disableDrag />
                       ));
                     })()
                   )}
