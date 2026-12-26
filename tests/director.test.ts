@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  approvePatch, movePatch, nextFreeDate, nextToReview, numberedName, placeOf, postedLine, reviewQueue, shortsGroups, splitName,
+  approvePatch, movePatch, nextFreeDate, nextToReview, numberedName, monthCount, goalFor, placeOf, reviewQueue, shortsGroups, splitName,
 } from '@/lib/director';
 import { cancelZernioPosts, rescheduleZernioPosts } from '@/lib/zernio';
 import type { ContentItem } from '@/lib/types';
@@ -76,7 +76,7 @@ it('books shorts one a day', () => {
   expect(nextFreeDate(all, '2026-12-22')).toBe('2026-12-25');
 });
 
-it('puts all shorts of a long video on one card and counts the month', () => {
+it('puts all shorts of a long video on one card', () => {
   const lf = card({ id: 'lf', type: 'lf', name: 'LF9: Sean' });
   const clips = [
     card({ id: '1', type: 'lts', source_item_id: 'lf', stage: 'Post Production', status: 'To Review' }),
@@ -84,7 +84,6 @@ it('puts all shorts of a long video on one card and counts the month', () => {
   ];
   const [g] = shortsGroups([lf, ...clips], now);
   expect(g.place).toEqual({ col: 'review', line: '1 to review, 1 editing', yours: true });
-  expect(postedLine([lf, card({ post_date: '2026-12-04', posted_footage: 'x' })], now)).toBe('December: 0 LF & 1 SF posted.');
 });
 
 describe('a booked post that cannot be changed', () => {
@@ -105,4 +104,25 @@ it('reviews quick ones first and always finds the next', () => {
   expect(nextToReview(q, 'b')!.id).toBe('l');
   expect(nextToReview(q, 'l')!.id).toBe('a');
   expect(nextToReview([q[0]], 'a')).toBeNull();
+});
+
+describe('posting plan', () => {
+  const booked = { stage: 'Scheduled', status: 'Complete', post_time: '20:00', zernio_post_ids: [ref('scheduled')] } as Partial<ContentItem>;
+  it('counts what is posted or really scheduled in that month', () => {
+    const all = [
+      card({ ...booked, post_date: '2027-01-05' }), card({ ...booked, type: 'lts', post_date: '2027-01-02' }),
+      card({ ...booked, type: 'lf', zernio_post_ids: [], post_date: '2027-01-06' }),
+      card({ ...booked, zernio_post_ids: [ref('failed')], post_date: '2027-01-07' }),
+      card({ stage: 'Post Production', status: 'Complete', caption: 'x', post_date: '2027-01-08' }),
+      card({ ...booked, type: 'ad', post_date: '2027-01-09' }), card({ post_date: '2026-12-04', posted_footage: 'x' }),
+    ];
+    expect(monthCount(all, now, '2027-01')).toEqual({ lf: 1, shorts: 2 });
+    expect(monthCount(all, now, '2026-12')).toEqual({ lf: 0, shorts: 1 });
+  });
+  it('keeps the last goal he set until he sets a new one', () => {
+    const goals = { '2027-01:lf': 5, '2027-03:lf': 2, '2027-01:shorts': 0 };
+    expect(goalFor(goals, '2026-12')).toEqual({ lf: 4, shorts: 30 });
+    expect(goalFor(goals, '2027-02')).toEqual({ lf: 5, shorts: 0 });
+    expect(goalFor(goals, '2027-04')).toEqual({ lf: 2, shorts: 0 });
+  });
 });

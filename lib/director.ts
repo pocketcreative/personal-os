@@ -124,13 +124,32 @@ export function shortsGroups(all: ContentItem[], now: string): ShortsGroup[] {
   });
 }
 
-export function postedLine(all: ContentItem[], now: string): string {
-  const month = now.slice(0, 7);
-  const out = all.filter((i) => i.post_date?.startsWith(month) && i.post_date <= now.slice(0, 10)
-    && isPosted(i.type) && ['posted', 'arch'].includes(placeOf(i, now).col) && i.status !== 'Archive');
-  const lf = out.filter((i) => i.type === 'lf').length;
-  const name = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
-  return `${name}: ${lf} LF & ${out.length - lf} SF posted.`;
+// The goal he set for a month. A month he hasn't touched keeps the last goal he set before it.
+export type GoalKind = 'lf' | 'shorts';
+export type Goals = Record<string, number>; // "2027-01:lf" -> 4
+const FIRST_GOAL: Record<GoalKind, number> = { lf: 4, shorts: 30 };
+export function goalFor(goals: Goals, month: string): Record<GoalKind, number> {
+  const pick = (kind: GoalKind) => {
+    const set = Object.keys(goals).filter((k) => k.endsWith(`:${kind}`) && k.slice(0, 7) <= month).sort();
+    return set.length ? goals[set[set.length - 1]] : FIRST_GOAL[kind];
+  };
+  return { lf: pick('lf'), shorts: pick('shorts') };
+}
+export const addMonths = (month: string, n: number) => {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+};
+export const monthName = (month: string, style: 'short' | 'long') => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: style, timeZone: 'UTC' });
+
+// Posted, or really scheduled. A date on a card that isn't scheduled yet doesn't count.
+export function monthCount(all: ContentItem[], now: string, month: string): Record<GoalKind, number> {
+  const out = { lf: 0, shorts: 0 };
+  for (const i of all) {
+    if (!isPosted(i.type) || !i.post_date?.startsWith(month) || i.status === 'Archive') continue;
+    const p = placeOf(i, now);
+    if (['posted', 'arch'].includes(p.col) || (i.stage === 'Scheduled' && !p.bad)) out[i.type === 'lf' ? 'lf' : 'shorts'] += 1;
+  }
+  return out;
 }
 
 // Everything waiting for his eyes, quick ones first, for going through them one after another.

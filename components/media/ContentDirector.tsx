@@ -9,10 +9,10 @@ import { CSS } from '@dnd-kit/utilities';
 import ShareControl from '@/components/shares/ShareControl';
 import { useContentItems, type NewItem } from '@/lib/useContentItems';
 import {
-  COLUMNS, movePatch, placeOf, postedLine, reviewQueue, sgNow, shortsGroups, splitName, type ColumnId, type Place,
+  COLUMNS, movePatch, placeOf, reviewQueue, sgNow, shortsGroups, splitName, type ColumnId, type Place,
 } from '@/lib/director';
 import type { ContentItem, ContentItemType } from '@/lib/types';
-import { CalendarGrid } from './CalendarView';
+import PostingPlan from './PostingPlan';
 import s from './director.module.css';
 
 type Filter = 'ALL' | 'TURN' | ContentItemType;
@@ -259,9 +259,9 @@ export default function ContentDirector() {
             </div>
           )}
         </div>
-        {!loading && <div className={s.goal}>{postedLine(items, now)}</div>}
         {queue.length > 0 && <Link href={`/media/item/${queue[0].id}?review=1`} className={s.b1}>Review {queue.length} {queue.length === 1 ? 'video' : 'videos'}</Link>}
         </div>
+        <PostingPlan items={items} loading={loading} updateItem={updateItem} now={now} />
         <div className={s.bar}>
           <div className={s.filt} role="group" aria-label="Show">
             {FILTERS.map((f) => (
@@ -300,9 +300,6 @@ export default function ContentDirector() {
             </div>
           </DndContext>
         )}
-        <div className={s.cal}>
-          <CalendarGrid items={items} loading={loading} updateItem={updateItem} title="Calendar" />
-        </div>
       </div>
       {toast && <div className={s.toast} role="status">{toast.text}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}</div>}
     </div>
